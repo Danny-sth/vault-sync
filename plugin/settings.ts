@@ -12,7 +12,7 @@ export interface VaultSyncSettings {
 }
 
 export const DEFAULT_SETTINGS: VaultSyncSettings = {
-  serverUrl: "wss://203.0.113.10:8443/ws",
+  serverUrl: "http://203.0.113.10:8080",
   token: "",
   deviceId: generateDeviceId(),
   deviceName: getPlatformName(),
@@ -55,7 +55,7 @@ export class VaultSyncSettingTab extends PluginSettingTab {
       .setDesc("Address of the sync server")
       .addText((text) =>
         text
-          .setPlaceholder("wss://example.com:8443/ws")
+          .setPlaceholder("http://example.com:8080")
           .setValue(this.plugin.settings.serverUrl)
           .onChange(async (value) => {
             this.plugin.settings.serverUrl = value;
