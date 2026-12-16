@@ -42,3 +42,6 @@ server/target/
 
 # Keystores
 *.p12
+
+# Agent instructions stay local
+.claude/
