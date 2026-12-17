@@ -104,6 +104,7 @@ export class FakeApp {
     };
 
     this.vault = {
+      configDir: '.obsidian',
       adapter,
       getFiles: (): TFile[] =>
         [...this.indexed].filter((p) => this.fs.files.has(p)).map((p) => this.tfile(p)),

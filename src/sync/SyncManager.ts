@@ -37,7 +37,7 @@ export class SyncManager {
   // simply don't appear on this device until that writer encrypts them.
   private readonly undecryptable = new Set<string>();
 
-  private pendingChanges: Map<string, ReturnType<typeof setTimeout>> = new Map();
+  private pendingChanges: Map<string, number> = new Map();
   /**
    * Paths this manager is CURRENTLY writing/deleting because of a remote event. Local
    * change events for exactly these paths are echoes of our own writes and are ignored;
@@ -58,6 +58,7 @@ export class SyncManager {
 
   constructor(app: App, settings: VaultSyncSettings) {
     this.app = app;
+    SyncFilter.setConfigDir(app.vault.configDir);
     this.settings = settings;
     this.stompClient = new StompClient({
       reconnectDelayMs: settings.reconnectDelayMs,
@@ -69,7 +70,7 @@ export class SyncManager {
     this.apiClient = new SyncApiClient(settings);
     this.fileOps = new FileOperationService(app);
 
-    this.stompClient.setMessageHandler((msg) => this.handleServerMessage(msg));
+    this.stompClient.setMessageHandler((msg) => void this.handleServerMessage(msg));
     this.stompClient.setConnectionHandler((state) => this.handleConnectionChange(state));
 
     this.fileWatcher.onChangesDetected = (changes) => this.handleFileWatcherChanges(changes);
@@ -96,7 +97,7 @@ export class SyncManager {
     if (!this.settings.encryptionPassphrase || !this.settings.encryptionSaltB64) {
       this.cipher = null;
       console.error('[VaultSync] Encryption enabled but passphrase/salt missing — refusing to sync');
-      this.status.error('шифрование: нет ключа/соли');
+      this.status.error('encryption: passphrase or salt is missing');
       return;
     }
     // Salt is user-editable: a non-base64 value makes atob throw and would otherwise
@@ -108,7 +109,7 @@ export class SyncManager {
     } catch (e) {
       this.cipher = null;
       console.error('[VaultSync] E2EE init failed (bad salt?):', e);
-      this.status.error('шифрование: некорректная соль');
+      this.status.error('encryption: the salt is not valid Base64');
     }
   }
 
@@ -172,7 +173,7 @@ export class SyncManager {
       // which also covers silent stompjs auto-reconnects — one recovery path.
     } catch (e) {
       console.error('[VaultSync] Connection failed:', e);
-      this.status.error('нет связи с сервером');
+      this.status.error('cannot reach the server');
     }
   }
 
@@ -238,10 +239,10 @@ export class SyncManager {
   private async handleServerMessage(message: ServerMessage): Promise<void> {
     switch (message.type) {
       case 'file_changed':
-        await this.handleRemoteFileChange(message as FileChangedMessage);
+        await this.handleRemoteFileChange(message);
         break;
       case 'file_deleted':
-        await this.handleRemoteFileDelete(message as FileDeletedMessage);
+        await this.handleRemoteFileDelete(message);
         break;
     }
   }
@@ -278,13 +279,13 @@ export class SyncManager {
       await this.advanceLastSeq(msg.seq);
       return;
     }
-    if (path.startsWith('.obsidian/') && !path.startsWith('.obsidian/plugins/')) {
-      console.debug(`[VaultSync] Ignoring remote delete for .obsidian/* path (not plugins): ${path}`);
+    if (SyncFilter.isConfigPath(path) && !SyncFilter.isPluginPath(path)) {
+      console.debug(`[VaultSync] Ignoring remote delete for a device-local config path: ${path}`);
       await this.advanceLastSeq(msg.seq);
       return;
     }
     const knownHash = await this.localState.getFileHash(path);
-    const isPlugin = path.startsWith('.obsidian/plugins/');
+    const isPlugin = SyncFilter.isPluginPath(path);
     if (!knownHash && !isPlugin) {
       console.debug(`[VaultSync] Ignoring remote delete for never-synced path: ${path}`);
       await this.advanceLastSeq(msg.seq);
@@ -314,7 +315,7 @@ export class SyncManager {
   private async applyRemoteDelete(path: string): Promise<boolean> {
     try {
       const lastKnown = await this.localState.getFileHash(path);
-      if (lastKnown && !path.startsWith('.obsidian/')) {
+      if (lastKnown && !SyncFilter.isConfigPath(path)) {
         const read = await this.fileOps.readBinary(path);
         if (read && read.content.byteLength > 0) {
           const currentHash = await this.serverHash(path, read.content);
@@ -352,8 +353,8 @@ export class SyncManager {
           }
           break;
         case 'delete':
-          if (change.path.startsWith('.obsidian/') && !change.path.startsWith('.obsidian/plugins/')) {
-            console.debug(`[VaultSync] Suppressing transient delete for .obsidian/* path (not plugins): ${change.path}`);
+          if (SyncFilter.isConfigPath(change.path) && !SyncFilter.isPluginPath(change.path)) {
+            console.debug(`[VaultSync] Suppressing transient delete for a device-local config path: ${change.path}`);
             break;
           }
           this.queueFileDelete(change.path);
@@ -367,11 +368,11 @@ export class SyncManager {
     if (!SyncFilter.shouldSync(path)) return;
 
     const existing = this.pendingChanges.get(path);
-    if (existing) clearTimeout(existing);
+    if (existing) window.clearTimeout(existing);
 
     this.pendingChanges.set(
       path,
-      setTimeout(() => {
+      window.setTimeout(() => {
         void this.uploadByPath(path);
         this.pendingChanges.delete(path);
       }, this.settings.debounceMs)
@@ -383,11 +384,11 @@ export class SyncManager {
     if (!SyncFilter.shouldSync(file.path)) return;
 
     const existing = this.pendingChanges.get(file.path);
-    if (existing) clearTimeout(existing);
+    if (existing) window.clearTimeout(existing);
 
     this.pendingChanges.set(
       file.path,
-      setTimeout(() => {
+      window.setTimeout(() => {
         void this.uploadFile(file);
         this.pendingChanges.delete(file.path);
       }, this.settings.debounceMs)
@@ -399,11 +400,11 @@ export class SyncManager {
     if (!SyncFilter.shouldSync(path)) return;
 
     const existing = this.pendingChanges.get(path);
-    if (existing) clearTimeout(existing);
+    if (existing) window.clearTimeout(existing);
 
     this.pendingChanges.set(
       path,
-      setTimeout(() => {
+      window.setTimeout(() => {
         void this.deleteFile(path);
         this.pendingChanges.delete(path);
       }, this.settings.debounceMs)
@@ -449,7 +450,7 @@ export class SyncManager {
         if (this.cipher) {
           try {
             toWrite = this.cipher.decryptToArrayBuffer(path, content);
-          } catch (e) {
+          } catch {
             if (VaultCipher.isEncryptedBlob(content)) {
               // A REAL VSE blob that fails its GCM tag = wrong key or corruption. This
               // must be loud: silently skipping made a device with a typo'd passphrase
@@ -478,7 +479,7 @@ export class SyncManager {
         // requiring lastKnown here silently discarded the local version. .obsidian/*
         // is exempt — config/plugin files are machine-generated, conflict copies there
         // would be pure noise.
-        if (existing && existing.content.byteLength > 0 && !path.startsWith('.obsidian/')) {
+        if (existing && existing.content.byteLength > 0 && !SyncFilter.isConfigPath(path)) {
           const lastKnown = await this.localState.getFileHash(path);
           const existingHash = await this.serverHash(path, existing.content);
           if (existingHash !== hash && existingHash !== lastKnown) {
@@ -497,7 +498,7 @@ export class SyncManager {
 
         return true;
 
-      } catch (e: any) {
+      } catch (e) {
         console.error(`[VaultSync] Download attempt ${attempt}/${retries} failed for ${path}:`, e);
         if (attempt < retries) {
           await this.sleep(1000 * attempt);
@@ -508,7 +509,7 @@ export class SyncManager {
   }
 
   private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return new Promise(resolve => window.setTimeout(resolve, ms));
   }
 
   /** True after the wrong-key banner was shown, so it fires once per session, not per file. */
@@ -519,14 +520,14 @@ export class SyncManager {
     console.error(`[VaultSync] DECRYPT FAILED for a real VSE blob: ${path} — wrong passphrase/salt?`);
     if (this.keyMismatchReported) return;
     this.keyMismatchReported = true;
-    this.status.error('E2EE: ключ не подходит к данным сервера');
-    new Notice('Vault Sync: НЕ УДАЛОСЬ РАСШИФРОВАТЬ данные сервера — проверь passphrase/salt. Синк этих файлов остановлен.', 15000);
+    this.status.error('encryption: the key does not match the server data');
+    new Notice('Vault Sync: the server data cannot be decrypted. Check the passphrase and salt. These files are not synced.', 15000);
   }
 
   /** Re-sync the FileWatcher baseline for a freshly-written path so it isn't re-detected. */
   private async markDownloadedProcessed(path: string): Promise<void> {
-    const updatedFile = this.app.vault.getAbstractFileByPath(path) as TFile | null;
-    if (updatedFile) {
+    const updatedFile = this.app.vault.getAbstractFileByPath(path);
+    if (updatedFile instanceof TFile) {
       this.fileWatcher.markProcessed(path, updatedFile.stat.mtime, updatedFile.stat.size);
     } else {
       const stat = await this.app.vault.adapter.stat(path);
@@ -562,7 +563,7 @@ export class SyncManager {
   async requestFullSync(): Promise<void> {
     if (this.destroyed) return;
     if (!this.isConnected()) {
-      this.status.error('не подключено');
+      this.status.error('not connected');
       return;
     }
 
@@ -572,7 +573,7 @@ export class SyncManager {
     }
 
     this.isSyncing = true;
-    this.status.begin('синхронизация…');
+    this.status.begin('syncing…');
     try {
       this.lowestFailedSeq = null; // full pass retries everything; failures re-note below
       const response = await this.stompClient.requestSync(0);
@@ -583,7 +584,7 @@ export class SyncManager {
       this.status.done(summary);
     } catch (e) {
       console.error('[VaultSync] Full sync failed:', e);
-      this.status.error('синхронизация не удалась');
+      this.status.error('sync failed');
     } finally {
       this.isSyncing = false;
     }
@@ -605,7 +606,7 @@ export class SyncManager {
   async requestIncrementalSync(): Promise<void> {
     if (this.destroyed) return;
     if (!this.isConnected()) {
-      this.status.error('не подключено');
+      this.status.error('not connected');
       return;
     }
     if (this.isSyncing) {
@@ -614,7 +615,7 @@ export class SyncManager {
     }
 
     this.isSyncing = true;
-    this.status.begin('синхронизация…');
+    this.status.begin('syncing…');
     try {
       this.lowestFailedSeq = null; // this pass retries everything; failures re-note below
       const lastSeq = await this.localState.getLastSeq();
@@ -628,7 +629,7 @@ export class SyncManager {
       this.status.done(summary);
     } catch (e) {
       console.error('[VaultSync] Incremental sync failed:', e);
-      this.status.error('синхронизация не удалась');
+      this.status.error('sync failed');
     } finally {
       this.isSyncing = false;
     }
@@ -692,9 +693,9 @@ export class SyncManager {
       // Same guards as handleRemoteFileDelete: never delete a path we never synced (a
       // tombstone for content this device never had), and leave device-local .obsidian/*
       // (non-plugin) config alone.
-      if (path.startsWith('.obsidian/') && !path.startsWith('.obsidian/plugins/')) continue;
+      if (SyncFilter.isConfigPath(path) && !SyncFilter.isPluginPath(path)) continue;
       const knownHash = await this.localState.getFileHash(path);
-      const isPlugin = path.startsWith('.obsidian/plugins/');
+      const isPlugin = SyncFilter.isPluginPath(path);
       if (!knownHash && !isPlugin) continue;
 
       this.beginRemote(path);
@@ -722,8 +723,8 @@ export class SyncManager {
 
     const failed = downloadFailed;
     const summary = `↓${downloaded}${downloadFailed > 0 ? '(❌' + downloadFailed + ')' : ''} ×${deleted}${offlinePushed > 0 ? ` ↑×${offlinePushed}` : ''}`;
-    console.log(`[VaultSync] Incremental sync complete: ${summary} (currentSeq=${response.currentSeq})`);
-    return failed > 0 ? `${summary} · ⚠️ ${failed} с ошибкой` : `готово · ${summary}`;
+    console.debug(`[VaultSync] Incremental sync complete: ${summary} (currentSeq=${response.currentSeq})`);
+    return failed > 0 ? `${summary} · ⚠️ ${failed} failed` : `done · ${summary}`;
   }
 
   /** One pass per session: offline deletions can only predate startup, and the watcher
@@ -762,7 +763,7 @@ export class SyncManager {
       if (!SyncFilter.shouldSync(path)) continue;
       // Non-plugin .obsidian/* is device-local territory — never inferred (same
       // exemption as the full-sync reconcile and the tombstone handlers).
-      if (path.startsWith('.obsidian/') && !path.startsWith('.obsidian/plugins/')) continue;
+      if (SyncFilter.isConfigPath(path) && !SyncFilter.isPluginPath(path)) continue;
       if (await this.fileOps.exists(path)) continue; // listing raced the FS — it's there
       candidates.push(path);
     }
@@ -777,7 +778,7 @@ export class SyncManager {
 
     let pushed = 0;
     for (const path of candidates) {
-      console.log(`[VaultSync] Deleted while plugin was off — pushing deletion: ${path}`);
+      console.debug(`[VaultSync] Deleted while plugin was off — pushing deletion: ${path}`);
       try {
         await this.deleteFile(path);
         pushed++;
@@ -786,7 +787,7 @@ export class SyncManager {
       }
     }
     this.offlineDeletionScanDone = true;
-    if (pushed > 0) console.log(`[VaultSync] Pushed ${pushed} offline deletion(s) to server`);
+    if (pushed > 0) console.debug(`[VaultSync] Pushed ${pushed} offline deletion(s) to server`);
     return pushed;
   }
 
@@ -864,10 +865,10 @@ export class SyncManager {
       if (real !== null && SyncFilter.shouldSync(real)) await this.localState.setFileSeq(real, t.seq);
     }
 
-    console.log(`[VaultSync] ========== FULL SYNC START ==========`);
-    console.log(`[VaultSync] Server: ${serverFiles.size} files, ${tombstones.size} tombstones`);
-    console.log(`[VaultSync] Local: ${localFilePaths.size} files (vault: ${vaultFiles.length}, obsidian: ${obsidianPaths.length}, hidden: ${hiddenPaths.length}, allHidden: ${allHiddenInVault.length})`);
-    console.log(`[VaultSync] LocalState: ${localHashes.size} stored hashes`);
+    console.debug(`[VaultSync] ========== FULL SYNC START ==========`);
+    console.debug(`[VaultSync] Server: ${serverFiles.size} files, ${tombstones.size} tombstones`);
+    console.debug(`[VaultSync] Local: ${localFilePaths.size} files (vault: ${vaultFiles.length}, obsidian: ${obsidianPaths.length}, hidden: ${hiddenPaths.length}, allHidden: ${allHiddenInVault.length})`);
+    console.debug(`[VaultSync] LocalState: ${localHashes.size} stored hashes`);
 
     let missingCount = 0;
     const missingPaths: string[] = [];
@@ -892,7 +893,7 @@ export class SyncManager {
 
     for (const [path] of localHashes) {
       if (localListingIncomplete) break; // can't trust absence — skip deletion inference
-      const isProtectedObsidian = path.startsWith('.obsidian/') && !path.startsWith('.obsidian/plugins/');
+      const isProtectedObsidian = SyncFilter.isConfigPath(path) && !SyncFilter.isPluginPath(path);
       if (!localFilePaths.has(path) && !isProtectedObsidian) {
         // CRITICAL: only treat a localState-hash-without-local-file as a user deletion to
         // push upstream when the SERVER also no longer has it live. If the server still has
@@ -943,7 +944,7 @@ export class SyncManager {
     console.debug(`[VaultSync] Need to download ${toDownload.length} files`);
 
     if (toDownload.length > 0) {
-      this.status.update(`загрузка ${toDownload.length} файлов…`);
+      this.status.update(`downloading ${toDownload.length} files…`);
     }
 
     for (let i = 0; i < toDownload.length; i++) {
@@ -951,7 +952,7 @@ export class SyncManager {
 
       if ((i + 1) % 10 === 0 || i === toDownload.length - 1) {
         console.debug(`[VaultSync] Downloading progress: ${i + 1}/${toDownload.length}`);
-        this.status.update(`загрузка ${i + 1}/${toDownload.length}…`);
+        this.status.update(`downloading ${i + 1}/${toDownload.length}…`);
       }
 
       this.beginRemote(path);
@@ -996,7 +997,7 @@ export class SyncManager {
         // NOT apply (the user just re-added the file), resurrect it by uploading
         // so the server clears the tombstone and other devices get it back.
         if (!this.tombstoneApplies(path, localHashes, serverFiles)) {
-          console.log(`[VaultSync] Newly-added file at tombstoned path, will upload (resurrect): ${path}`);
+          console.debug(`[VaultSync] Newly-added file at tombstoned path, will upload (resurrect): ${path}`);
           toUpload.push(path);
         }
         continue;
@@ -1005,18 +1006,18 @@ export class SyncManager {
       const lastKnownHash = localHashes.get(path);
 
       if (lastKnownHash) {
-        console.log(`[VaultSync] File was synced but deleted on server (lastKnownHash=${lastKnownHash.substring(0, 8)}...), will delete locally: ${path}`);
+        console.debug(`[VaultSync] File was synced but deleted on server (lastKnownHash=${lastKnownHash.substring(0, 8)}...), will delete locally: ${path}`);
         toDeleteLocallyOld.push(path);
       } else {
-        console.log(`[VaultSync] New local file (no lastKnownHash), will upload: ${path}`);
+        console.debug(`[VaultSync] New local file (no lastKnownHash), will upload: ${path}`);
         toUpload.push(path);
       }
     }
 
-    console.log(`[VaultSync] SYNC PLAN: Upload=${toUpload.length}, Delete(old)=${toDeleteLocallyOld.length}, Delete(tombstone)=${tombstonedToDelete.length}`);
+    console.debug(`[VaultSync] SYNC PLAN: Upload=${toUpload.length}, Delete(old)=${toDeleteLocallyOld.length}, Delete(tombstone)=${tombstonedToDelete.length}`);
 
     if (toDeleteLocallyOld.length > 0) {
-      this.status.update(`удаление ${toDeleteLocallyOld.length}…`);
+      this.status.update(`deleting ${toDeleteLocallyOld.length}…`);
     }
 
     for (const path of toDeleteLocallyOld) {
@@ -1024,7 +1025,7 @@ export class SyncManager {
       try {
         // applyRemoteDelete keeps an unsynced local edit as a conflict copy.
         const removed = await this.applyRemoteDelete(path);
-        if (removed) { deleted++; console.log(`[VaultSync] Deleted old file: ${path}`); }
+        if (removed) { deleted++; console.debug(`[VaultSync] Deleted old file: ${path}`); }
       } catch (e) {
         console.error(`[VaultSync] Failed to delete old file: ${path}`, e);
       } finally {
@@ -1033,7 +1034,7 @@ export class SyncManager {
     }
 
     if (toUpload.length > 0) {
-      this.status.update(`отправка ${toUpload.length}…`);
+      this.status.update(`uploading ${toUpload.length}…`);
     }
 
     for (let i = 0; i < toUpload.length; i++) {
@@ -1057,14 +1058,14 @@ export class SyncManager {
     }
 
     if (tombstonedToDelete.length > 0) {
-      this.status.update(`удаление ${tombstonedToDelete.length}…`);
+      this.status.update(`deleting ${tombstonedToDelete.length}…`);
     }
 
     for (const path of tombstonedToDelete) {
       this.beginRemote(path);
       try {
         const removed = await this.applyRemoteDelete(path);
-        if (removed) { deleted++; console.log(`[VaultSync] Deleted tombstoned file: ${path}`); }
+        if (removed) { deleted++; console.debug(`[VaultSync] Deleted tombstoned file: ${path}`); }
       } catch (e) {
         console.error(`[VaultSync] Failed to delete tombstoned file: ${path}`, e);
       } finally {
@@ -1094,14 +1095,14 @@ export class SyncManager {
 
     const failed = downloadFailed + uploadFailed;
     const summary = `Sync complete: ↓${downloaded}${downloadFailed > 0 ? '(❌' + downloadFailed + ')' : ''} ↑${uploaded}${uploadFailed > 0 ? '(❌' + uploadFailed + ')' : ''} ×${deleted}`;
-    console.log(`[VaultSync] ========== FULL SYNC END ==========`);
-    console.log(`[VaultSync] ${summary}`);
-    console.log(`[VaultSync] Downloaded: ${downloaded}, Uploaded: ${uploaded}, Deleted: ${deleted}`);
-    console.log(`[VaultSync] Failures: download=${downloadFailed}, upload=${uploadFailed}`);
+    console.debug(`[VaultSync] ========== FULL SYNC END ==========`);
+    console.debug(`[VaultSync] ${summary}`);
+    console.debug(`[VaultSync] Downloaded: ${downloaded}, Uploaded: ${uploaded}, Deleted: ${deleted}`);
+    console.debug(`[VaultSync] Failures: download=${downloadFailed}, upload=${uploadFailed}`);
 
-    const toast = `↓${downloaded} ↑${uploaded} ×${deleted}` + (failed > 0 ? ` · ⚠️ ${failed} с ошибкой` : '');
-    return failed > 0 ? toast : `готово · ${toast}`;
-    } catch (e: any) {
+    const toast = `↓${downloaded} ↑${uploaded} ×${deleted}` + (failed > 0 ? ` · ⚠️ ${failed} failed` : '');
+    return failed > 0 ? toast : `done · ${toast}`;
+    } catch (e) {
       console.error('[VaultSync] processFullSync error:', e);
       throw e;
     }
@@ -1316,7 +1317,7 @@ export class SyncManager {
     this.fileWatcher.stop();
 
     for (const timeout of this.pendingChanges.values()) {
-      clearTimeout(timeout);
+      window.clearTimeout(timeout);
     }
     this.pendingChanges.clear();
     this.remoteWrites.clear();

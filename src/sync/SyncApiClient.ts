@@ -119,13 +119,13 @@ export class SyncApiClient {
       throw: false,
     });
     if (fin.status === 409) {
-      const body = fin.json || {};
+      const body = (fin.json ?? {}) as { currentHash?: string; error?: string };
       throw new ConflictError(path, body.currentHash || '', body.error === 'deleted');
     }
     if (fin.status !== 200) {
       throw new Error(`Upload finalize failed: ${fin.status}`);
     }
-    return (fin.json && fin.json.seq) || 0;
+    return (fin.json as { seq?: number } | null)?.seq ?? 0;
   }
 
   /**
@@ -180,7 +180,7 @@ export class SyncApiClient {
     }
     // The deletion's seq — the caller records it so a later re-create proves
     // this device observed the deletion.
-    return (response.json && response.json.seq) || 0;
+    return (response.json as { seq?: number } | null)?.seq ?? 0;
   }
 
 }

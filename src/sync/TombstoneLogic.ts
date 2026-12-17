@@ -1,3 +1,4 @@
+import { SyncFilter } from './SyncFilter';
 /**
  * Single source of truth for the tombstone-application decision.
  *
@@ -34,8 +35,8 @@ export interface TombstoneDecisionInput {
 export function tombstoneApplies(input: TombstoneDecisionInput): boolean {
   if (input.serverHasLive) return false;
 
-  const inObsidian = input.path.startsWith('.obsidian/');
-  const isPlugin = input.path.startsWith('.obsidian/plugins/');
+  const inObsidian = SyncFilter.isConfigPath(input.path);
+  const isPlugin = SyncFilter.isPluginPath(input.path);
   if (inObsidian && !isPlugin) return false;
 
   if (!input.syncedBefore && !isPlugin) return false;

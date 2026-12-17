@@ -2,9 +2,9 @@
   "id": "vault-sync",
   "name": "Vault Sync",
   "version": "2.0.0",
-  "minAppVersion": "1.0.0",
-  "description": "Real-time file synchronization between devices using WebSocket",
-  "author": "VaultSync",
-  "authorUrl": "",
+  "minAppVersion": "1.5.1",
+  "description": "Sync your vault across devices in real time through your own server, with optional end-to-end encryption.",
+  "author": "Denis Kudinov",
+  "authorUrl": "https://github.com/Danny-sth",
   "isDesktopOnly": false
 }

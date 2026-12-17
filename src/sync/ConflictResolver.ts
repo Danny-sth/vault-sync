@@ -80,11 +80,11 @@ export class ConflictResolver {
     local: LocalFileInfo,
     server: ServerFileInfo
   ): SyncAction {
-    if (path.startsWith('.obsidian/plugins/') && !SyncFilter.isDeviceSpecific(path)) {
+    if (SyncFilter.isPluginPath(path) && !SyncFilter.isDeviceSpecific(path)) {
       return server.mtime > local.mtime ? 'download' : 'upload';
     }
 
-    if (path.startsWith('.obsidian/')) {
+    if (SyncFilter.isConfigPath(path)) {
       return 'upload';
     }
 

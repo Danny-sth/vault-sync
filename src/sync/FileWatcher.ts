@@ -9,7 +9,7 @@ export interface FileChange {
 
 export class FileWatcher {
   private app: App;
-  private intervalId: ReturnType<typeof setInterval> | null = null;
+  private intervalId: number | null = null;
   private isScanning = false;
   private lastScanFiles: Map<string, { mtime: number; size: number }> = new Map();
   private lastScanConfigFiles: Map<string, { mtime: number; size: number }> = new Map();
@@ -35,14 +35,14 @@ export class FileWatcher {
     console.debug(`[FileWatcher] Starting with ${intervalMs}ms interval`);
     void this.buildBaseline();
 
-    this.intervalId = setInterval(() => {
+    this.intervalId = window.setInterval(() => {
       void this.scan();
     }, intervalMs);
   }
 
   stop(): void {
     if (this.intervalId) {
-      clearInterval(this.intervalId);
+      window.clearInterval(this.intervalId);
       this.intervalId = null;
       console.debug('[FileWatcher] Stopped');
     }
@@ -238,7 +238,7 @@ export class FileWatcher {
   }
 
   markProcessed(path: string, mtime: number, size: number): void {
-    if (path.startsWith('.obsidian/')) {
+    if (SyncFilter.isConfigPath(path)) {
       this.lastScanConfigFiles.set(path, { mtime, size });
     } else if (path.startsWith('.')) {
       this.lastScanHiddenFiles.set(path, { mtime, size });
@@ -259,7 +259,7 @@ export class FileWatcher {
   }
 
   removeFromBaseline(path: string): void {
-    if (path.startsWith('.obsidian/')) {
+    if (SyncFilter.isConfigPath(path)) {
       this.lastScanConfigFiles.delete(path);
     } else if (path.startsWith('.')) {
       this.lastScanHiddenFiles.delete(path);

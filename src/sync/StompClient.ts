@@ -1,7 +1,6 @@
 import { Client, IMessage, StompSubscription } from '@stomp/stompjs';
 import {
   ServerMessage,
-  SyncRequest,
   SyncResponse,
   ConnectionState
 } from '../types';
@@ -12,7 +11,7 @@ export type ConnectionHandler = (state: ConnectionState) => void;
 interface PendingRequest {
   resolve: (response: SyncResponse) => void;
   reject: (error: Error) => void;
-  timeout: ReturnType<typeof setTimeout>;
+  timeout: number;
 }
 
 export interface StompClientOptions {
@@ -80,7 +79,7 @@ export class StompClient {
       // stompjs keeps auto-reconnecting in the background after this rejection;
       // onConnect still fires later and recovers the session.
       let settled = false;
-      const connectTimer = setTimeout(() => {
+      const connectTimer = window.setTimeout(() => {
         if (settled) return;
         settled = true;
         reject(new Error(`Connect timeout after ${this.options.connectTimeoutMs}ms`));
@@ -107,7 +106,7 @@ export class StompClient {
           this.connectionHandler?.('connected');
           if (!settled) {
             settled = true;
-            clearTimeout(connectTimer);
+            window.clearTimeout(connectTimer);
             resolve();
           }
         },
@@ -117,7 +116,7 @@ export class StompClient {
           this.connectionHandler?.('error');
           if (!settled) {
             settled = true;
-            clearTimeout(connectTimer);
+            window.clearTimeout(connectTimer);
             reject(new Error(frame.headers['message'] || 'STOMP connection error'));
           }
         },
@@ -166,7 +165,7 @@ export class StompClient {
 
         if (data.requestId && this.pendingRequests.has(data.requestId)) {
           const pending = this.pendingRequests.get(data.requestId)!;
-          clearTimeout(pending.timeout);
+          window.clearTimeout(pending.timeout);
           this.pendingRequests.delete(data.requestId);
           pending.resolve(data);
           console.debug(`[VaultSync] Resolved request ${data.requestId}`);
@@ -183,7 +182,7 @@ export class StompClient {
 
   disconnect(): void {
     for (const [requestId, pending] of this.pendingRequests) {
-      clearTimeout(pending.timeout);
+      window.clearTimeout(pending.timeout);
       pending.reject(new Error('Disconnected'));
       console.debug(`[VaultSync] Cancelled pending request ${requestId} due to disconnect`);
     }
@@ -223,7 +222,7 @@ export class StompClient {
 
       const requestId = crypto.randomUUID();
 
-      const timeout = setTimeout(() => {
+      const timeout = window.setTimeout(() => {
         this.pendingRequests.delete(requestId);
         reject(new Error('Sync request timeout'));
       }, this.options.syncTimeoutMs);
@@ -236,7 +235,7 @@ export class StompClient {
           requestId,
           lastSeq,
           deviceId: this.deviceId,
-        } as SyncRequest),
+        }),
       });
 
       console.debug(`[VaultSync] Sent sync request ${requestId} (lastSeq=${lastSeq})`);

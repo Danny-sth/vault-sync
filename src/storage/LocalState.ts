@@ -26,7 +26,7 @@ export class LocalState {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
 
-      request.onerror = () => reject(request.error);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
 
       request.onsuccess = () => {
         this.db = request.result;
@@ -68,8 +68,8 @@ export class LocalState {
       const tx = this.db!.transaction(store, 'readonly');
       const request = tx.objectStore(store).get(key);
 
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
+      request.onsuccess = () => resolve((request.result as T | undefined) ?? null);
     });
   }
 
@@ -80,7 +80,7 @@ export class LocalState {
       const tx = this.db!.transaction(store, 'readwrite');
       const request = tx.objectStore(store).put(value, key);
 
-      request.onerror = () => reject(request.error);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
       request.onsuccess = () => resolve();
     });
   }
@@ -92,7 +92,7 @@ export class LocalState {
       const tx = this.db!.transaction(store, 'readwrite');
       const request = tx.objectStore(store).delete(key);
 
-      request.onerror = () => reject(request.error);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
       request.onsuccess = () => resolve();
     });
   }
@@ -137,11 +137,11 @@ export class LocalState {
       const request = tx.objectStore(STORE_HASHES).openCursor();
       const result = new Map<string, string>();
 
-      request.onerror = () => reject(request.error);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
       request.onsuccess = () => {
         const cursor = request.result;
         if (cursor) {
-          result.set(cursor.key as string, cursor.value);
+          result.set(cursor.key as string, cursor.value as string);
           cursor.continue();
         } else {
           resolve(result);
@@ -159,7 +159,7 @@ export class LocalState {
       // the same failed operation updates it in place instead of piling up duplicates.
       const request = tx.objectStore(STORE_PENDING).put(op);
 
-      request.onerror = () => reject(request.error);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
       request.onsuccess = () => resolve();
     });
   }
@@ -171,7 +171,7 @@ export class LocalState {
       const tx = this.db!.transaction(STORE_PENDING, 'readonly');
       const request = tx.objectStore(STORE_PENDING).index('timestamp').getAll();
 
-      request.onerror = () => reject(request.error);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
       request.onsuccess = () => resolve(request.result);
     });
   }
@@ -187,7 +187,7 @@ export class LocalState {
       const tx = this.db!.transaction(STORE_PENDING, 'readwrite');
       const request = tx.objectStore(STORE_PENDING).clear();
 
-      request.onerror = () => reject(request.error);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
       request.onsuccess = () => resolve();
     });
   }

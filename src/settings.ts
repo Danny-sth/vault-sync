@@ -7,10 +7,10 @@ export function isUuid(value: string): boolean {
 }
 
 /**
- * Настройки из data.json поверх умолчаний. deviceId — UUID: у нового устройства его нет,
- * у старых он прежнего формата («linux-desktop», «device-xxxx») — в обоих случаях выдаётся
- * crypto.randomUUID(), и `save` требует записать его сразу, чтобы id не менялся между запусками
- * (по нему клиент отбрасывает эхо своих правок).
+ * Stored settings over the defaults. The device ID is a UUID: a new device has none and
+ * an old one may carry a legacy value. Both get `crypto.randomUUID()`, and `save` asks the
+ * caller to persist it at once so the ID stays stable across restarts (the client uses it
+ * to drop the echo of its own changes).
  */
 export function resolveSettings(stored: Partial<VaultSyncSettings> | null): { settings: VaultSyncSettings; save: boolean } {
   const settings = Object.assign({}, DEFAULT_SETTINGS, stored);

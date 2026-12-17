@@ -5,23 +5,39 @@ import { App } from 'obsidian';
  * Determines which files should be synced and which should be skipped.
  */
 export class SyncFilter {
-  /**
-   * Files inside .obsidian/ that are unique per device - never sync.
-   */
+  /** Name of the vault's configuration folder (`Vault#configDir`), set once at startup. */
+  private static configDir = '';
+
+  static setConfigDir(configDir: string): void {
+    this.configDir = configDir;
+  }
+
+  /** True for any path inside the configuration folder. */
+  static isConfigPath(path: string): boolean {
+    return path.startsWith(`${this.configDir}/`);
+  }
+
+  /** True for any path inside the configuration folder's `plugins/` directory. */
+  static isPluginPath(path: string): boolean {
+    return path.startsWith(`${this.configDir}/plugins/`);
+  }
+
+  /** Files in the configuration folder that are unique per device: never synced. */
   private static readonly DEVICE_SPECIFIC_FILES = new Set<string>([
-    '.obsidian/workspace.json',
-    '.obsidian/workspace-mobile.json',
+    'workspace.json',
+    'workspace-mobile.json',
   ]);
 
   /**
-   * Path prefixes inside .obsidian/ that contain device-local caches and large assets - never sync.
+   * Prefixes inside the configuration folder that hold device-local caches, large
+   * assets, and this plugin's own code and settings: never synced. The plugin does not
+   * sync itself because updates come from the community directory.
    */
   private static readonly DEVICE_SPECIFIC_PREFIXES = [
-    '.obsidian/icons/',
-    '.obsidian/file-recovery/',
-    '.obsidian/cache',
-    // The plugin never syncs its own code: updates come from the community directory.
-    '.obsidian/plugins/vault-sync/',
+    'icons/',
+    'file-recovery/',
+    'cache',
+    'plugins/vault-sync/',
   ];
 
   /**
@@ -53,25 +69,8 @@ export class SyncFilter {
    * Handles both vault-indexed files and .obsidian/* paths.
    */
   static shouldSync(path: string): boolean {
-    if (path.startsWith('.obsidian/')) {
-      return this.shouldSyncObsidianPath(path);
-    }
-
-    return !this.matchesExcludePattern(path);
-  }
-
-  /**
-   * Check if an .obsidian/* path should be synced.
-   */
-  private static shouldSyncObsidianPath(path: string): boolean {
-    if (this.DEVICE_SPECIFIC_FILES.has(path)) {
-      return false;
-    }
-
-    for (const prefix of this.DEVICE_SPECIFIC_PREFIXES) {
-      if (path.startsWith(prefix)) {
-        return false;
-      }
+    if (SyncFilter.isConfigPath(path)) {
+      return !this.isDeviceSpecific(path) && !this.matchesExcludePattern(path);
     }
 
     return !this.matchesExcludePattern(path);
@@ -112,15 +111,12 @@ export class SyncFilter {
    * Check if a file is device-specific (should never sync).
    */
   static isDeviceSpecific(path: string): boolean {
-    if (this.DEVICE_SPECIFIC_FILES.has(path)) {
-      return true;
+    if (!this.isConfigPath(path)) {
+      return false;
     }
-    for (const prefix of this.DEVICE_SPECIFIC_PREFIXES) {
-      if (path.startsWith(prefix)) {
-        return true;
-      }
-    }
-    return false;
+    const relative = path.slice(this.configDir.length + 1);
+    return this.DEVICE_SPECIFIC_FILES.has(relative)
+      || this.DEVICE_SPECIFIC_PREFIXES.some(prefix => relative.startsWith(prefix));
   }
 
   /**
@@ -128,7 +124,7 @@ export class SyncFilter {
    * Used by FileWatcher for vault file scanning.
    */
   static shouldWatchVaultFile(path: string): boolean {
-    if (path.startsWith('.obsidian/')) {
+    if (SyncFilter.isConfigPath(path)) {
       return false;
     }
     return this.shouldSync(path);
@@ -138,7 +134,7 @@ export class SyncFilter {
    * Recursively list every file under .obsidian/ via adapter API.
    */
   static async listObsidianFiles(app: App): Promise<string[]> {
-    return this.listFilesInDir(app, '.obsidian');
+    return this.listFilesInDir(app, this.configDir);
   }
 
   /**
@@ -167,7 +163,7 @@ export class SyncFilter {
     const allFiles: string[] = [];
 
     for (const dir of dirs) {
-      if (dir === '.obsidian') continue;
+      if (dir === this.configDir) continue;
       const files = await this.listFilesInDir(app, dir);
       allFiles.push(...files);
     }
@@ -191,7 +187,7 @@ export class SyncFilter {
 
         for (const file of listing.files) {
           if (vaultFiles.has(file)) continue;
-          if (file.startsWith('.obsidian/')) continue;
+          if (SyncFilter.isConfigPath(file)) continue;
           if (this.shouldSync(file)) {
             result.push(file);
           }
@@ -232,7 +228,7 @@ export class SyncFilter {
 
         for (const subdir of listing.folders) {
           if (this.matchesExcludePattern(subdir + '/')) continue;
-          if (subdir.startsWith('.obsidian')) continue;
+          if (subdir === this.configDir) continue;
           stack.push(subdir);
         }
 
@@ -262,7 +258,7 @@ export class SyncFilter {
    * Directory listings that failed since the last {@link resetListingErrors}. A failed
    * listing means the local file inventory is INCOMPLETE — callers that infer deletions
    * from local absence (full-sync reconcile) must check this and skip those inferences,
-   * or an I/O hiccup would classify живые files as deleted.
+   * or an I/O hiccup would classify live files as deleted.
    */
   private static listingErrors = 0;
 

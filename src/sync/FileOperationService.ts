@@ -21,7 +21,7 @@ export class FileOperationService {
       const content = await this.app.vault.adapter.readBinary(path);
       const stat = await this.app.vault.adapter.stat(path);
       return { content, mtime: stat?.mtime ?? Date.now() };
-    } catch (e: any) {
+    } catch (e) {
       // A missing file is an expected, handled signal here (callers treat null as
       // "not present → download/skip"), not a failure — don't spam the console with
       // ENOENT for every absent path during a reconcile. Only log genuine read errors.
@@ -33,8 +33,10 @@ export class FileOperationService {
   }
 
   /** True when an error means "the path isn't there" (ENOENT) — i.e. already absent. */
-  static isMissing(e: any): boolean {
-    return e?.code === 'ENOENT' || /ENOENT|no such file|does not exist/i.test(String(e?.message ?? e));
+  static isMissing(e: unknown): boolean {
+    const code = (e as { code?: unknown } | null)?.code;
+    const message = e instanceof Error ? e.message : String(e);
+    return code === 'ENOENT' || /ENOENT|no such file|does not exist/i.test(message);
   }
 
   /**
@@ -111,7 +113,7 @@ export class FileOperationService {
       if (!(await this.app.vault.adapter.exists(current))) {
         try {
           await this.app.vault.adapter.mkdir(current);
-        } catch (e) {
+        } catch {
           // already exists / created concurrently — fine
         }
       }
@@ -130,8 +132,8 @@ export class FileOperationService {
       if (!existing) {
         try {
           await this.app.vault.createFolder(currentPath);
-        } catch (e: any) {
-          const msg = e?.message?.toLowerCase() || '';
+        } catch (e) {
+          const msg = e instanceof Error ? e.message.toLowerCase() : '';
           if (!msg.includes('already exists') && !msg.includes('folder exists')) {
             if (!this.app.vault.getAbstractFileByPath(currentPath)) {
               throw e;
@@ -167,7 +169,7 @@ export class FileOperationService {
         } else {
           break;
         }
-      } catch (e) {
+      } catch {
         break;
       }
 
