@@ -55,9 +55,6 @@ export class SyncManager {
   private lowestFailedSeq: number | null = null;
 
   onConnectionChange?: (connected: boolean) => void;
-  /** Fired after a mergeable config map (icon assignments) is written by sync,
-   *  so in-memory consumers (FileIcons) can reload without an app restart. */
-  onConfigMapDownloaded?: (path: string) => void;
 
   constructor(app: App, settings: VaultSyncSettings) {
     this.app = app;
@@ -472,30 +469,6 @@ export class SyncManager {
         const localExists = await this.app.vault.adapter.exists(path);
         const existing = localExists ? await this.fileOps.readBinary(path) : null;
 
-        // Mergeable config maps (icon assignments) are shared key→value JSON edited from
-        // multiple devices. A plain last-write-wins overwrite drops the other device's keys
-        // (this is what wiped folder-icons.json down to one entry). Instead UNION the maps:
-        // keep every key, server wins on a same-key conflict. If our local copy had keys the
-        // server lacks, push the union back so the server converges. This strictly grows the
-        // key set each round → converges, no loop, and never loses an entry.
-        if (SyncManager.MERGEABLE_JSON_MAPS.has(path) && existing && existing.content.byteLength > 0) {
-          const merged = this.mergeJsonMap(existing.content, toWrite);
-          // Only deviate from a plain server-write when our local copy has keys the server
-          // lacks. Then the union differs from the server, so we write it AND push it up.
-          // Otherwise (local is a subset, or only same-key conflicts) the server version IS
-          // the union — write it as-is below so local matches the server byte-for-byte; a
-          // re-serialized-but-equal merge would never hash-match the server and would loop.
-          if (merged && merged.hasLocalExtra) {
-            await this.fileOps.writeBinary(path, merged.content);
-            const mergedHash = await this.serverHash(path, merged.content);
-            await this.localState.setFileHash(path, mergedHash);
-            await this.markDownloadedProcessed(path);
-            await this.uploadMergedDirect(path, merged.content, mergedHash, hash);
-            this.onConfigMapDownloaded?.(path);
-            return true;
-          }
-        }
-
         // Conflict guard for EVERY download path (full-sync AND real-time broadcast):
         // if the local file has an unsynced edit (its hash differs from the last synced
         // hash and from what we're about to write), preserve it as a side copy before
@@ -504,7 +477,7 @@ export class SyncManager {
         // created "Meeting.md" independently) is by definition unsynced content, and
         // requiring lastKnown here silently discarded the local version. .obsidian/*
         // is exempt — config/plugin files are machine-generated, conflict copies there
-        // would be pure noise (icon maps are union-merged above instead).
+        // would be pure noise.
         if (existing && existing.content.byteLength > 0 && !path.startsWith('.obsidian/')) {
           const lastKnown = await this.localState.getFileHash(path);
           const existingHash = await this.serverHash(path, existing.content);
@@ -521,7 +494,6 @@ export class SyncManager {
 
         await this.markDownloadedProcessed(path);
 
-        if (SyncManager.MERGEABLE_JSON_MAPS.has(path)) this.onConfigMapDownloaded?.(path);
 
         return true;
 
@@ -551,15 +523,6 @@ export class SyncManager {
     new Notice('Vault Sync: НЕ УДАЛОСЬ РАСШИФРОВАТЬ данные сервера — проверь passphrase/salt. Синк этих файлов остановлен.', 15000);
   }
 
-  /**
-   * Shared key→value JSON config maps that must be UNION-merged on download instead of
-   * overwritten, so a concurrent edit from another device never drops the other's keys.
-   */
-  private static readonly MERGEABLE_JSON_MAPS = new Set<string>([
-    '.obsidian/folder-icons.json',
-    '.obsidian/file-icons.json',
-  ]);
-
   /** Re-sync the FileWatcher baseline for a freshly-written path so it isn't re-detected. */
   private async markDownloadedProcessed(path: string): Promise<void> {
     const updatedFile = this.app.vault.getAbstractFileByPath(path) as TFile | null;
@@ -568,54 +531,6 @@ export class SyncManager {
     } else {
       const stat = await this.app.vault.adapter.stat(path);
       if (stat) this.fileWatcher.markProcessed(path, stat.mtime, stat.size);
-    }
-  }
-
-  /**
-   * Union two JSON object maps. Every key from both sides is kept; on a same-key conflict the
-   * server (incoming) value wins. Returns the merged buffer plus whether the local copy had
-   * keys the server lacked (→ the union differs from the server and must be pushed back).
-   * Returns null when either side isn't a plain JSON object (caller falls back to overwrite).
-   */
-  private mergeJsonMap(localBuf: ArrayBuffer, serverBuf: ArrayBuffer): { content: ArrayBuffer; hasLocalExtra: boolean } | null {
-    try {
-      const local = JSON.parse(new TextDecoder().decode(localBuf));
-      const server = JSON.parse(new TextDecoder().decode(serverBuf));
-      if (!local || !server || typeof local !== 'object' || typeof server !== 'object'
-        || Array.isArray(local) || Array.isArray(server)) return null;
-      const merged: Record<string, unknown> = { ...local, ...server };
-      let hasLocalExtra = false;
-      for (const k of Object.keys(local)) {
-        if (!(k in server)) { hasLocalExtra = true; break; }
-      }
-      const json = JSON.stringify(merged, null, 2);
-      const u8 = new TextEncoder().encode(json);
-      const content = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
-      return { content, hasLocalExtra };
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * Push a merged config map back to the server (optimistic-concurrency against the version
-   * we just downloaded). On a 409 the server moved again — we don't retry here; the next
-   * download merges afresh and the union still converges.
-   */
-  private async uploadMergedDirect(path: string, content: ArrayBuffer, hash: string, baseHash: string): Promise<void> {
-    try {
-      const baseSeq = await this.localState.getFileSeq(path);
-      const payload = this.encodeForUpload(path, content);
-      const seq = await this.apiClient.upload(this.toServerPath(path), payload, hash, Date.now(), baseHash, baseSeq);
-      await this.localState.setFileHash(path, hash);
-      await this.localState.setFileSeq(path, seq);
-      console.debug(`[VaultSync] Merged ${path}: kept local-only keys, pushed union to server`);
-    } catch (e) {
-      if (e instanceof ConflictError) {
-        console.debug(`[VaultSync] Merge upload conflict for ${path} — reconciles on next sync`);
-        return;
-      }
-      console.error(`[VaultSync] Merge upload failed for ${path}:`, e);
     }
   }
 

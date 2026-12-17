@@ -11,7 +11,6 @@ export class SyncFilter {
   private static readonly DEVICE_SPECIFIC_FILES = new Set<string>([
     '.obsidian/workspace.json',
     '.obsidian/workspace-mobile.json',
-    '.obsidian/plugins/vault-sync/data.json',
   ]);
 
   /**
@@ -21,11 +20,8 @@ export class SyncFilter {
     '.obsidian/icons/',
     '.obsidian/file-recovery/',
     '.obsidian/cache',
-    // NOTE: this plugin's own dir (.obsidian/plugins/vault-sync/) IS synced again
-    // (2026-07-07, Danny's call): the incident that got it excluded — a stale device
-    // deleting manifest.json of the running plugin — predates tombstone-floor and
-    // "absence ≠ deletion", which now prevent that class of loss. main.js/manifest
-    // ride sync like any file; only data.json below stays per-device.
+    // The plugin never syncs its own code: updates come from the community directory.
+    '.obsidian/plugins/vault-sync/',
   ];
 
   /**

@@ -1,20 +1,11 @@
-import { App, Modal, Plugin, PluginSettingTab, Setting, Notice, TFile, TFolder, Menu, TAbstractFile } from 'obsidian';
+import { App, Modal, Plugin, PluginSettingTab, Setting, Notice, TFile } from 'obsidian';
 import { SyncManager } from './sync/SyncManager';
-import { FileIcons } from './icons/FileIcons';
-import { IconPickerModal } from './icons/IconPickerModal';
-import { CommandExecutor } from './commands/CommandExecutor';
-import { PdfProgress } from './pdf/PdfProgress';
-import { DailyNotes } from './daily/DailyNotes';
-import { ReadingDashboard } from './pdf/ReadingDashboard';
 import { VaultSyncSettings, DEFAULT_SETTINGS } from './types';
 import { resolveSettings } from './settings';
 
 export default class VaultSyncPlugin extends Plugin {
   settings: VaultSyncSettings = DEFAULT_SETTINGS;
   syncManager: SyncManager | null = null;
-  fileIcons: FileIcons | null = null;
-  commandExecutor: CommandExecutor | null = null;
-  pdfProgress: PdfProgress | null = null;
   statusBarItem: HTMLElement | null = null;
 
   async onload(): Promise<void> {
@@ -48,23 +39,11 @@ export default class VaultSyncPlugin extends Plugin {
         name: 'Full Sync',
         callback: () => this.syncManager?.requestFullSync(),
       });
-      // (the old 'vault-sync-create-daily' command was a misleading duplicate of Full
-      // Sync — daily notes are created client-side by DailyNotes now)
-
-      this.commandExecutor = new CommandExecutor(this.app, this.settings);
-
-      this.registerDynamicCommands();
-
       console.debug('[VaultSync] Creating SyncManager...');
       this.syncManager = new SyncManager(this.app, this.settings);
       this.syncManager.onConnectionChange = (connected) => {
         console.debug('[VaultSync] Connection state changed:', connected);
         this.updateStatusBar(connected);
-      };
-      // Icon maps written by sync (union-merged from another device) → re-render live,
-      // not on the next app restart.
-      this.syncManager.onConfigMapDownloaded = () => {
-        void this.fileIcons?.reloadFromDisk();
       };
 
       console.debug('[VaultSync] Initializing SyncManager...');
@@ -99,70 +78,6 @@ export default class VaultSyncPlugin extends Plugin {
         this.app.vault.on('rename', (file, oldPath) => {
           if (file instanceof TFile) {
             this.syncManager?.queueFileRename(file, oldPath);
-          }
-        })
-      );
-
-      this.fileIcons = new FileIcons(this.app);
-
-      this.pdfProgress = new PdfProgress(this);
-      this.pdfProgress.start();
-
-      new ReadingDashboard(this).start();
-
-      this.app.workspace.onLayoutReady(async () => {
-        console.debug('[VaultSync] Workspace ready, initializing modules...');
-        await this.fileIcons?.init();
-        // Create today's daily note + archive past months client-side. The server
-        // can't (zero-knowledge, no key); the plugin has the key so the note is
-        // encrypted on sync like any file.
-        try {
-          const daily = new DailyNotes(this.app, this.fileIcons);
-          await daily.init();
-          // Hourly re-run so an always-open Obsidian still gets its midnight
-          // note and the month rollover without an app restart.
-          this.registerInterval(window.setInterval(() => void daily.run(), 60 * 60 * 1000));
-        } catch (e) {
-          console.error('[VaultSync] DailyNotes init failed:', e);
-        }
-      });
-
-      this.registerEvent(
-        this.app.metadataCache.on('changed', (file) => {
-          this.fileIcons?.refreshFile(file.path);
-        })
-      );
-
-      this.registerEvent(
-        this.app.workspace.on('file-menu', (menu: Menu, file: TAbstractFile) => {
-          if (file instanceof TFile) {
-            const cache = this.app.metadataCache.getFileCache(file);
-            const currentIcon = cache?.frontmatter?.icon as string | undefined;
-
-            menu.addItem((item) => {
-              item
-                .setTitle('Set Icon')
-                .setIcon('image')
-                .onClick(() => {
-                  new IconPickerModal(this.app, currentIcon || null, async (iconName) => {
-                    await this.setFileIcon(file, iconName);
-                  }).open();
-                });
-            });
-          } else if (file instanceof TFolder) {
-            const currentIcon = this.fileIcons?.getFolderIcon(file.path) || null;
-
-            menu.addItem((item) => {
-              item
-                .setTitle('Set Icon')
-                .setIcon('image')
-                .onClick(() => {
-                  new IconPickerModal(this.app, currentIcon, async (iconName) => {
-                    await this.fileIcons?.setFolderIcon(file.path, iconName);
-                    new Notice(iconName ? `Folder icon set: ${iconName}` : 'Folder icon removed');
-                  }).open();
-                });
-            });
           }
         })
       );
@@ -213,42 +128,6 @@ export default class VaultSyncPlugin extends Plugin {
   onunload(): void {
     console.debug('[VaultSync] Unloading plugin');
     this.syncManager?.destroy();
-    this.fileIcons?.destroy();
-    this.pdfProgress?.destroy();
-  }
-
-  /**
-   * Register Obsidian commands for the runnable scripts CommandExecutor discovers.
-   * NB: since v2.1.0 these are LOCAL scripts from the vault's commands folder (no server
-   * whitelist round-trip) — see CommandExecutor for the discovery rules.
-   */
-  async registerDynamicCommands(): Promise<void> {
-    if (!this.commandExecutor) {
-      return;
-    }
-
-    try {
-      console.debug('[VaultSync] Fetching available commands from server...');
-      const commands = await this.commandExecutor.getAvailableCommands();
-      console.debug('[VaultSync] Available commands:', commands);
-
-      commands.forEach((commandName) => {
-        const commandId = `vault-sync-execute-${commandName}`;
-        const commandTitle = `Execute: ${commandName}`;
-
-        this.addCommand({
-          id: commandId,
-          name: commandTitle,
-          callback: () => this.commandExecutor?.executeCommand(commandName),
-        });
-
-        console.debug(`[VaultSync] Registered command: ${commandId}`);
-      });
-
-      console.debug(`[VaultSync] ${commands.length} commands registered`);
-    } catch (error) {
-      console.error('[VaultSync] Failed to register dynamic commands:', error);
-    }
   }
 
   async connect(): Promise<void> {
@@ -297,53 +176,6 @@ export default class VaultSyncPlugin extends Plugin {
 
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
-  }
-
-  /**
-   * Set or remove icon in file frontmatter.
-   */
-  async setFileIcon(file: TFile, iconName: string | null): Promise<void> {
-    try {
-      const content = await this.app.vault.read(file);
-      const newContent = this.updateFrontmatterIcon(content, iconName);
-
-      if (newContent !== content) {
-        await this.app.vault.modify(file, newContent);
-        new Notice(iconName ? `Icon set: ${iconName}` : 'Icon removed');
-      }
-    } catch (e) {
-      console.error('[VaultSync] Failed to set icon:', e);
-      new Notice('Failed to set icon');
-    }
-  }
-
-  /**
-   * Update or add icon property in frontmatter.
-   */
-  private updateFrontmatterIcon(content: string, iconName: string | null): string {
-    const frontmatterRegex = /^---\n([\s\S]*?)\n---/;
-    const match = content.match(frontmatterRegex);
-
-    if (match) {
-      let frontmatter = match[1];
-      const iconRegex = /^icon:\s*.+$/m;
-
-      if (iconName) {
-        if (iconRegex.test(frontmatter)) {
-          frontmatter = frontmatter.replace(iconRegex, `icon: ${iconName}`);
-        } else {
-          frontmatter = `icon: ${iconName}\n${frontmatter}`;
-        }
-      } else {
-        frontmatter = frontmatter.replace(/^icon:\s*.+\n?/m, '');
-      }
-
-      return content.replace(frontmatterRegex, `---\n${frontmatter}\n---`);
-    } else if (iconName) {
-      return `---\nicon: ${iconName}\n---\n\n${content}`;
-    }
-
-    return content;
   }
 }
 
