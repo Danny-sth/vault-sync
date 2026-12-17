@@ -1,6 +1,8 @@
-import { App, Modal, Notice, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
+import { App, Modal, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
 import type CipherSyncPlugin from './main';
 import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
+import { BRAND } from './ui/brand';
+import { BrandNotice } from './ui/notice';
 
 const SALT_BYTES = 16;
 
@@ -93,7 +95,7 @@ export class CipherSyncSettingTab extends PluginSettingTab {
             desc: 'Connect to or disconnect from the sync server.',
             render: (setting) => {
               setting
-                .addButton((button) => button.setButtonText('Connect').onClick(() => void this.plugin.connect()))
+                .addButton((button) => button.setButtonText('Connect').onClick(() => void this.plugin.connect(true)))
                 .addButton((button) => button.setButtonText('Disconnect').onClick(() => this.plugin.disconnect()));
             },
           },
@@ -164,7 +166,7 @@ export class CipherSyncSettingTab extends PluginSettingTab {
     this.plugin.settings.encryptionSaltB64 = btoa(String.fromCharCode(...salt));
     await this.plugin.saveSettings();
     this.update();
-    new Notice('Cipher Sync: new salt generated. Copy it to your other devices.');
+    new BrandNotice(BRAND, 'success', 'New salt generated. Copy it to your other devices.');
   }
 }
 

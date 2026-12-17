@@ -1,8 +1,10 @@
-import { Notice, Plugin, TFile } from 'obsidian';
+import { Plugin, TFile } from 'obsidian';
 import { SyncManager } from './sync/SyncManager';
 import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
 import { resolveSettings } from './settings';
 import { CipherSyncSettingTab } from './settingsTab';
+import { BRAND } from './ui/brand';
+import { BrandNotice } from './ui/notice';
 
 /** Delay before the first connection attempt, so Obsidian finishes loading the vault first. */
 const AUTO_CONNECT_DELAY_MS = 2000;
@@ -26,7 +28,7 @@ export default class CipherSyncPlugin extends Plugin {
     this.addCommand({
       id: 'connect',
       name: 'Connect',
-      callback: () => void this.connect(),
+      callback: () => void this.connect(true),
     });
     this.addCommand({
       id: 'disconnect',
@@ -96,24 +98,19 @@ export default class CipherSyncPlugin extends Plugin {
     this.syncManager?.destroy();
   }
 
-  async connect(): Promise<void> {
+  /** Connects to the server. `byUser` is true when the user asked for it, false when the plugin tries by itself. */
+  async connect(byUser = false): Promise<void> {
     if (!this.settings.token) {
-      new Notice('Cipher Sync: set the server token in the plugin settings.');
+      if (byUser) new BrandNotice(BRAND, 'warning', 'Set the server token in the plugin settings first.');
       return;
     }
-
-    try {
-      await this.syncManager?.connect();
-    } catch (error) {
-      console.error('[CipherSync] Connection failed:', error);
-      new Notice('Cipher Sync: connection failed. See the developer console for details.');
-    }
+    await this.syncManager?.connect(byUser);
   }
 
   disconnect(): void {
     this.syncManager?.disconnect();
     this.updateStatusBar(false);
-    new Notice('Cipher Sync: disconnected.');
+    new BrandNotice(BRAND, 'info', 'Disconnected.');
   }
 
   private updateStatusBar(connected: boolean): void {
@@ -129,7 +126,7 @@ export default class CipherSyncPlugin extends Plugin {
     if (save) {
       await this.saveSettings();
       if (stored?.deviceId) {
-        new Notice(`Cipher Sync: device ID "${stored.deviceId}" was replaced with ${settings.deviceId}.`);
+        new BrandNotice(BRAND, 'info', `Device ID “${stored.deviceId}” was replaced with ${settings.deviceId}.`);
       }
     }
   }

@@ -1,4 +1,4 @@
-import { App, Notice, TFile } from 'obsidian';
+import { App, TFile } from 'obsidian';
 import { StompClient } from './StompClient';
 import { FileWatcher, FileChange } from './FileWatcher';
 import { LocalState } from '../storage/LocalState';
@@ -7,6 +7,9 @@ import { SyncApiClient, ConflictError } from './SyncApiClient';
 import { ConflictResolver, SyncAction } from './ConflictResolver';
 import { FileOperationService } from './FileOperationService';
 import { SyncStatusNotice } from './SyncStatusNotice';
+import { describeSync, isWorthTelling, type SyncCounts } from './summary';
+import { BRAND } from '../ui/brand';
+import { BrandNotice } from '../ui/notice';
 import { tombstoneApplies as decideTombstone } from './TombstoneLogic';
 import { VaultCipher } from '../crypto/VaultCipher';
 import {
@@ -97,7 +100,7 @@ export class SyncManager {
     if (!this.settings.encryptionPassphrase || !this.settings.encryptionSaltB64) {
       this.cipher = null;
       console.error('[CipherSync] Encryption enabled but passphrase/salt missing — refusing to sync');
-      this.status.error('encryption: passphrase or salt is missing');
+      this.status.error('Encryption is on, but the passphrase or the salt is missing. Nothing is synced.');
       return;
     }
     // Salt is user-editable: a non-base64 value makes atob throw and would otherwise
@@ -109,7 +112,7 @@ export class SyncManager {
     } catch (e) {
       this.cipher = null;
       console.error('[CipherSync] E2EE init failed (bad salt?):', e);
-      this.status.error('encryption: the salt is not valid Base64');
+      this.status.error('The encryption salt is not valid Base64. Nothing is synced.');
     }
   }
 
@@ -158,7 +161,14 @@ export class SyncManager {
     return this.cipher ? this.cipher.encryptToArrayBuffer(path, content) : content;
   }
 
-  async connect(): Promise<void> {
+  /** True from a failed connection the user was told about until the next successful one. */
+  private unreachableReported = false;
+
+  /**
+   * Connects to the server. An attempt the plugin makes by itself reports an unreachable
+   * server once and then keeps trying in silence; an attempt the user asked for always reports.
+   */
+  async connect(byUser = false): Promise<void> {
     if (this.connectionState === 'connected' || this.connectionState === 'connecting') {
       return;
     }
@@ -173,12 +183,21 @@ export class SyncManager {
       // which also covers silent stompjs auto-reconnects — one recovery path.
     } catch (e) {
       console.error('[CipherSync] Connection failed:', e);
-      this.status.error('cannot reach the server');
+      if (byUser || !this.unreachableReported) {
+        this.status.error('Cannot reach the server. Retrying in the background.');
+        this.unreachableReported = true;
+      }
     }
   }
 
   disconnect(): void {
     this.stompClient.disconnect();
+  }
+
+  /** Tells the user how a pass went. A pass that ran by itself and changed nothing stays silent. */
+  private report(counts: SyncCounts): void {
+    if (counts.failed > 0) this.status.warn(describeSync(counts));
+    else this.status.done(describeSync(counts), isWorthTelling(counts));
   }
 
   isConnected(): boolean {
@@ -196,6 +215,7 @@ export class SyncManager {
 
     if (state === 'connected') {
       console.debug('[CipherSync] Connected');
+      this.unreachableReported = false;
       this.onConnectionChange?.(true);
       // Catch up on everything missed while offline — this fires on the FIRST connect
       // and on every silent stompjs auto-reconnect. Without it, broadcasts dropped
@@ -520,8 +540,7 @@ export class SyncManager {
     console.error(`[CipherSync] DECRYPT FAILED for a real VSE blob: ${path} — wrong passphrase/salt?`);
     if (this.keyMismatchReported) return;
     this.keyMismatchReported = true;
-    this.status.error('encryption: the key does not match the server data');
-    new Notice('Cipher Sync: the server data cannot be decrypted. Check the passphrase and salt. These files are not synced.', 15000);
+    this.status.error('The server data cannot be decrypted. Check the passphrase and the salt. These files are not synced.');
   }
 
   /** Re-sync the FileWatcher baseline for a freshly-written path so it isn't re-detected. */
@@ -563,7 +582,7 @@ export class SyncManager {
   async requestFullSync(): Promise<void> {
     if (this.destroyed) return;
     if (!this.isConnected()) {
-      this.status.error('not connected');
+      this.status.error('Not connected to the server.');
       return;
     }
 
@@ -573,18 +592,18 @@ export class SyncManager {
     }
 
     this.isSyncing = true;
-    this.status.begin('syncing…');
+    this.status.begin('Syncing…', false);
     try {
       this.lowestFailedSeq = null; // full pass retries everything; failures re-note below
       const response = await this.stompClient.requestSync(0);
 
-      const summary = await this.processFullSync(response);
+      const counts = await this.processFullSync(response);
       await this.advanceLastSeq(response.currentSeq);
 
-      this.status.done(summary);
+      this.report(counts);
     } catch (e) {
       console.error('[CipherSync] Full sync failed:', e);
-      this.status.error('sync failed');
+      this.status.error('Sync failed. See the developer console for details.');
     } finally {
       this.isSyncing = false;
     }
@@ -606,7 +625,7 @@ export class SyncManager {
   async requestIncrementalSync(): Promise<void> {
     if (this.destroyed) return;
     if (!this.isConnected()) {
-      this.status.error('not connected');
+      this.status.error('Not connected to the server.');
       return;
     }
     if (this.isSyncing) {
@@ -615,21 +634,21 @@ export class SyncManager {
     }
 
     this.isSyncing = true;
-    this.status.begin('syncing…');
+    this.status.begin('Syncing…', true);
     try {
       this.lowestFailedSeq = null; // this pass retries everything; failures re-note below
       const lastSeq = await this.localState.getLastSeq();
       const response = await this.stompClient.requestSync(lastSeq);
-      const summary = response.fullState
+      const counts = response.fullState
         ? await this.processFullSync(response)
         : await this.processIncrementalSync(response);
       // Clamped below the lowest failed seq (if any), so a failed download stays
       // inside the next delta instead of being skipped forever.
       await this.advanceLastSeq(response.currentSeq);
-      this.status.done(summary);
+      this.report(counts);
     } catch (e) {
       console.error('[CipherSync] Incremental sync failed:', e);
-      this.status.error('sync failed');
+      this.status.error('Sync failed. See the developer console for details.');
     } finally {
       this.isSyncing = false;
     }
@@ -642,7 +661,7 @@ export class SyncManager {
    * the SAME guards as {@link handleRemoteFileDelete} (never touch a path we never synced,
    * leave device-local .obsidian/* alone). Absence is NOT treated as deletion.
    */
-  private async processIncrementalSync(response: SyncResponse): Promise<string> {
+  private async processIncrementalSync(response: SyncResponse): Promise<SyncCounts> {
     const files = response.files || [];
     const tombstoneList = response.tombstones || [];
     console.debug(`[CipherSync] Incremental delta: ${files.length} files, ${tombstoneList.length} tombstones, currentSeq=${response.currentSeq}`);
@@ -721,10 +740,10 @@ export class SyncManager {
       offlinePushed = await this.pushOfflineDeletions(deltaSkip);
     }
 
-    const failed = downloadFailed;
-    const summary = `↓${downloaded}${downloadFailed > 0 ? '(❌' + downloadFailed + ')' : ''} ×${deleted}${offlinePushed > 0 ? ` ↑×${offlinePushed}` : ''}`;
-    console.debug(`[CipherSync] Incremental sync complete: ${summary} (currentSeq=${response.currentSeq})`);
-    return failed > 0 ? `${summary} · ⚠️ ${failed} failed` : `done · ${summary}`;
+    console.debug(
+      `[CipherSync] Incremental sync complete: downloaded=${downloaded} failed=${downloadFailed} deleted=${deleted} deletionsPushed=${offlinePushed} (currentSeq=${response.currentSeq})`
+    );
+    return { downloaded, uploaded: 0, deleted: deleted + offlinePushed, failed: downloadFailed };
   }
 
   /** One pass per session: offline deletions can only predate startup, and the watcher
@@ -809,7 +828,7 @@ export class SyncManager {
     });
   }
 
-  private async processFullSync(response: SyncResponse): Promise<string> {
+  private async processFullSync(response: SyncResponse): Promise<SyncCounts> {
     try {
       const files = response.files || [];
       const tombstoneList = response.tombstones || [];
@@ -944,7 +963,7 @@ export class SyncManager {
     console.debug(`[CipherSync] Need to download ${toDownload.length} files`);
 
     if (toDownload.length > 0) {
-      this.status.update(`downloading ${toDownload.length} files…`);
+      this.status.progress(`Downloading ${toDownload.length} files…`);
     }
 
     for (let i = 0; i < toDownload.length; i++) {
@@ -952,7 +971,7 @@ export class SyncManager {
 
       if ((i + 1) % 10 === 0 || i === toDownload.length - 1) {
         console.debug(`[CipherSync] Downloading progress: ${i + 1}/${toDownload.length}`);
-        this.status.update(`downloading ${i + 1}/${toDownload.length}…`);
+        this.status.progress(`Downloading ${i + 1}/${toDownload.length}…`);
       }
 
       this.beginRemote(path);
@@ -1017,7 +1036,7 @@ export class SyncManager {
     console.debug(`[CipherSync] SYNC PLAN: Upload=${toUpload.length}, Delete(old)=${toDeleteLocallyOld.length}, Delete(tombstone)=${tombstonedToDelete.length}`);
 
     if (toDeleteLocallyOld.length > 0) {
-      this.status.update(`deleting ${toDeleteLocallyOld.length}…`);
+      this.status.progress(`Deleting ${toDeleteLocallyOld.length}…`);
     }
 
     for (const path of toDeleteLocallyOld) {
@@ -1034,7 +1053,7 @@ export class SyncManager {
     }
 
     if (toUpload.length > 0) {
-      this.status.update(`uploading ${toUpload.length}…`);
+      this.status.progress(`Uploading ${toUpload.length}…`);
     }
 
     for (let i = 0; i < toUpload.length; i++) {
@@ -1058,7 +1077,7 @@ export class SyncManager {
     }
 
     if (tombstonedToDelete.length > 0) {
-      this.status.update(`deleting ${tombstonedToDelete.length}…`);
+      this.status.progress(`Deleting ${tombstonedToDelete.length}…`);
     }
 
     for (const path of tombstonedToDelete) {
@@ -1100,8 +1119,7 @@ export class SyncManager {
     console.debug(`[CipherSync] Downloaded: ${downloaded}, Uploaded: ${uploaded}, Deleted: ${deleted}`);
     console.debug(`[CipherSync] Failures: download=${downloadFailed}, upload=${uploadFailed}`);
 
-    const toast = `↓${downloaded} ↑${uploaded} ×${deleted}` + (failed > 0 ? ` · ⚠️ ${failed} failed` : '');
-    return failed > 0 ? toast : `done · ${toast}`;
+    return { downloaded, uploaded, deleted, failed };
     } catch (e) {
       console.error('[CipherSync] processFullSync error:', e);
       throw e;
@@ -1199,7 +1217,7 @@ export class SyncManager {
     const suffix = ` (conflict ${this.settings.deviceId} ${stamp})`;
     const conflictPath = dot > 0 ? `${path.slice(0, dot)}${suffix}${path.slice(dot)}` : `${path}${suffix}`;
     await this.fileOps.writeBinary(conflictPath, localContent);
-    new Notice(`Cipher Sync: conflict on ${path.split('/').pop()} — kept your copy`);
+    new BrandNotice(BRAND, 'warning', `Conflict on ${path.split('/').pop()}: kept your copy.`);
   }
 
   private async uploadByPath(path: string): Promise<void> {
@@ -1304,7 +1322,7 @@ export class SyncManager {
       const suffix = ` (conflict ${this.settings.deviceId} ${stamp})`;
       const conflictPath = dot > 0 ? `${path.slice(0, dot)}${suffix}${path.slice(dot)}` : `${path}${suffix}`;
       await this.fileOps.writeBinary(conflictPath, localContent);
-      new Notice(`Cipher Sync: conflict on ${path.split('/').pop()} — took server version, saved your copy`);
+      new BrandNotice(BRAND, 'warning', `Conflict on ${path.split('/').pop()}: took the server version and saved your copy next to it.`);
     }
   }
 

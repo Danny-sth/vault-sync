@@ -1,0 +1,64 @@
+/* Notices. Every plugin of the family shows them the same way: an icon badge, the plugin's name, the message. */
+.cipher-sync-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--size-4-3);
+  --cipher-sync-notice-color: var(--interactive-accent);
+}
+
+.cipher-sync-notice.is-success {
+  --cipher-sync-notice-color: var(--color-green);
+}
+
+.cipher-sync-notice.is-warning {
+  --cipher-sync-notice-color: var(--color-orange);
+}
+
+.cipher-sync-notice.is-error {
+  --cipher-sync-notice-color: var(--color-red);
+}
+
+.cipher-sync-notice-badge {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-4-8);
+  height: var(--size-4-8);
+  border-radius: var(--radius-m);
+  color: var(--cipher-sync-notice-color);
+  background-color: color-mix(in srgb, var(--cipher-sync-notice-color) 18%, transparent);
+  --icon-size: var(--icon-m);
+}
+
+.cipher-sync-notice-text {
+  min-width: 0;
+}
+
+.cipher-sync-notice-title {
+  font-size: var(--font-smallest);
+  font-weight: var(--font-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+
+.cipher-sync-notice-message {
+  overflow-wrap: anywhere;
+}
+
+.cipher-sync-notice.is-progress .cipher-sync-notice-badge > svg {
+  animation: cipher-sync-notice-spin 1.1s linear infinite;
+}
+
+@keyframes cipher-sync-notice-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cipher-sync-notice.is-progress .cipher-sync-notice-badge > svg {
+    animation: none;
+  }
+}

@@ -5,3 +5,12 @@
 // what normally hands the vault's configuration folder to SyncFilter.
 import { SyncFilter } from '../src/sync/SyncFilter';
 SyncFilter.setConfigDir('.obsidian');
+
+// Notices draw on the page, and tests have no page: the sync classes get a notice that does nothing.
+import { vi } from 'vitest';
+vi.mock('../src/ui/notice', () => ({
+  BrandNotice: class {
+    update(): void {}
+    hide(): void {}
+  },
+}));

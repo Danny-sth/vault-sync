@@ -1,6 +1,6 @@
 {
   "name": "cipher-sync",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Sync your vault across devices in real time through your own server, with optional end-to-end encryption.",
   "main": "main.js",
   "scripts": {

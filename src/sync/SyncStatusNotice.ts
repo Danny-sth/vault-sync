@@ -1,53 +1,47 @@
-import { Notice } from 'obsidian';
+import { BRAND } from '../ui/brand';
+import { BrandNotice } from '../ui/notice';
 
 /**
- * A single, in-place-updating status toast for the whole sync lifecycle.
+ * One notice for a whole sync pass, rewritten in place: it appears once, follows the
+ * work, then turns into the result and fades out.
  *
- * Instead of firing a dozen separate `Notice` popups on startup
- * (Syncing… / Server has N / Downloading N / Download i/N / …), we keep ONE
- * persistent notice and rewrite its text via {@link Notice.setMessage}. The
- * popup appears once, updates in place while syncing, then turns into a final
- * ✅/⚠️ line that fades out on its own.
+ * A pass that runs by itself (on connecting, on coming back to the app) is quiet: it
+ * shows nothing until there is work to follow, and nothing at all when nothing changed.
  */
 export class SyncStatusNotice {
-  private notice: Notice | null = null;
+  private notice: BrandNotice | null = null;
+  private quiet = false;
 
-  /** Open (or reuse) the persistent status toast. */
-  begin(message: string): void {
-    this.set('🔄', message, 0);
+  /** Starts a pass. A pass the user asked for is shown at once. */
+  begin(message: string, quiet: boolean): void {
+    this.quiet = quiet;
+    if (!quiet) this.show('progress', message);
   }
 
-  /** Update the text in place — never spawns a new popup. */
-  update(message: string): void {
-    if (!this.notice) {
-      this.begin(message);
-      return;
-    }
-    this.notice.setMessage(`🔄 Cipher Sync · ${message}`);
+  /** Work is under way: the notice appears if it was held back, and follows the work. */
+  progress(message: string): void {
+    this.show('progress', message);
   }
 
-  /** Final success line; auto-hides after a moment. */
-  done(message: string, hideAfterMs = 4000): void {
-    this.set('✅', message, hideAfterMs);
+  /** The pass is over. `worthTelling` is false when it changed nothing. */
+  done(message: string, worthTelling: boolean): void {
+    if (this.notice || !this.quiet || worthTelling) this.show('success', message);
     this.notice = null;
   }
 
-  /** Final error line; stays a little longer. */
-  error(message: string, hideAfterMs = 6000): void {
-    this.set('⚠️', message, hideAfterMs);
+  /** The pass is over and left something undone. */
+  warn(message: string): void {
+    this.show('warning', message);
     this.notice = null;
   }
 
-  private set(icon: string, message: string, durationMs: number): void {
-    const text = `${icon} Cipher Sync · ${message}`;
-    if (this.notice) {
-      this.notice.setMessage(text);
-      if (durationMs > 0) {
-        const n = this.notice;
-        window.setTimeout(() => n.hide(), durationMs);
-      }
-    } else {
-      this.notice = new Notice(text, durationMs);
-    }
+  error(message: string): void {
+    this.show('error', message);
+    this.notice = null;
+  }
+
+  private show(kind: 'progress' | 'success' | 'warning' | 'error', message: string): void {
+    if (this.notice) this.notice.update(kind, message);
+    else this.notice = new BrandNotice(BRAND, kind, message);
   }
 }

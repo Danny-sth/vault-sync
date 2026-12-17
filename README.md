@@ -181,7 +181,7 @@ npm test
 npm run build
 ```
 
-Copy `main.js` and `manifest.json` into `<vault>/.obsidian/plugins/cipher-sync/` to try a build.
+Copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/cipher-sync/` to try a build.
 
 The server builds with `mvn verify` in `server/`.
 
