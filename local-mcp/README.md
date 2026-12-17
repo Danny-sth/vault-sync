@@ -9,9 +9,14 @@ and plaintext, and talks to your sync server only in encrypted names and blobs. 
 not have to be running anywhere, and the server never sees a note.
 
 ```bash
+curl -fsSLO https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz
+npm install -g ./cipher-sync-mcp.tgz
+
 VAULT_MCP_URL=https://your-domain/mcp VAULT_MCP_TOKEN=... VAULT_PASSPHRASE=... VAULT_SALT_B64=... \
-  npx -y https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz --check
+  cipher-sync-mcp --check
 ```
+
+Then give the agent the command `cipher-sync-mcp` with the same four environment variables.
 
 Tools: `vault_list`, `vault_search`, `vault_read`, `vault_write`, `vault_edit`, `vault_append`,
 `vault_delete`, `vault_read_file`, `vault_write_file`.

@@ -207,11 +207,18 @@ You need [Node.js](https://nodejs.org) 20 or newer where the agent runs, and fou
 | `VAULT_PASSPHRASE` | The passphrase from the plugin's settings |
 | `VAULT_SALT_B64` | The salt from the plugin's settings |
 
-Check them before touching the agent:
+Install the bridge from the latest release:
+
+```bash
+curl -fsSLO https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz
+npm install -g ./cipher-sync-mcp.tgz
+```
+
+Check the four values before touching the agent:
 
 ```bash
 VAULT_MCP_URL=https://your-domain/mcp VAULT_MCP_TOKEN=... VAULT_PASSPHRASE=... VAULT_SALT_B64=... \
-  npx -y https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz --check
+  cipher-sync-mcp --check
 ```
 
 It answers `Connected to your-domain. The key opens 1153 of 1153 file names.`, or says what is
@@ -223,7 +230,7 @@ Then register the server with the agent. In Claude Code:
 claude mcp add vault \
   -e VAULT_MCP_URL=https://your-domain/mcp -e VAULT_MCP_TOKEN=... \
   -e VAULT_PASSPHRASE=... -e VAULT_SALT_B64=... \
-  -- npx -y https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz
+  -- cipher-sync-mcp
 ```
 
 In any other agent that takes MCP servers as a command with environment variables (OpenClaw,
@@ -234,8 +241,7 @@ configuration format:
 {
   "mcpServers": {
     "vault": {
-      "command": "npx",
-      "args": ["-y", "https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz"],
+      "command": "cipher-sync-mcp",
       "env": {
         "VAULT_MCP_URL": "https://your-domain/mcp",
         "VAULT_MCP_TOKEN": "...",

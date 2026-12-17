@@ -1,6 +1,6 @@
 {
   "name": "cipher-sync-mcp",
-  "version": "3.6.0",
+  "version": "3.6.1",
   "description": "MCP server that gives AI agents the notes of an end-to-end encrypted Cipher Sync (Obsidian) vault. Decrypts next to the agent; the sync server sees only ciphertext.",
   "type": "module",
   "bin": {
