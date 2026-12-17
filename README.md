@@ -12,9 +12,9 @@ Edit a note on your laptop and it is on your phone a moment later. The server in
 only ever stores ciphertext: it cannot read your notes, and it cannot even see what they are
 called.
 
-The same server is where your agents reach the vault. Claude Code, OpenClaw, Hermes or any
-other agent that speaks [MCP](https://modelcontextprotocol.io) can read, search and edit your
-notes from anywhere, at any hour, with Obsidian closed on every device. Decryption happens
+The same server is where your agents reach the vault. OpenClaw, Claude Code, Codex, Antigravity, [Duq](https://github.com/duq-ecosystem/duq), Hermes
+or any other agent that speaks [MCP](https://modelcontextprotocol.io) can read, search and edit
+your notes from anywhere, at any hour, with Obsidian closed on every device. Decryption happens
 next to the agent, so the server still sees nothing. [How to connect an agent](#give-ai-agents-access-to-the-vault).
 
 ![A line typed on the laptop appears on the phone, and a checkbox ticked on the phone appears on the laptop](docs/screenshots/demo.gif)
@@ -26,7 +26,7 @@ next to the agent, so the server still sees nothing. [How to connect an agent](#
 - **Real-time, both ways.** Changes travel over a WebSocket as you make them, on desktop and mobile.
 - **End-to-end encrypted.** AES-256-GCM on the device, before upload. Content, file names and folder names.
 - **Zero-knowledge server.** The key is derived on your devices and never sent anywhere.
-- **Open to your AI agents.** An MCP server gives Claude Code, OpenClaw, Hermes and other agents the notes: read, search, write, edit. It works against the sync server, so Obsidian does not have to be running, and the server still sees only ciphertext.
+- **Open to your AI agents.** An MCP server gives OpenClaw, Claude Code, Codex, Antigravity, [Duq](https://github.com/duq-ecosystem/duq), Hermes and other agents the notes: read, search, write, edit. It works against the sync server, so Obsidian does not have to be running, and the server still sees only ciphertext.
 - **Works offline.** Edits and deletions made offline are queued and pushed when the connection returns.
 - **No silent overwrites.** When two devices change the same file, the losing version is kept as a `(conflict …)` copy.
 - **Safe deletions.** A file is removed only when the server recorded its deletion. A file that is merely missing is never treated as deleted.
@@ -187,8 +187,8 @@ your server, encrypted, and reachable at any time, so an agent connects to the s
 
 ```
 agent  ──MCP, stdio──▶  cipher-sync-mcp  ──MCP, HTTPS: ciphertext only──▶  your server
-(Claude Code,           holds the vault key,                               stores blobs,
- OpenClaw, Hermes…)     encrypts and decrypts                              never decrypts
+(OpenClaw, Claude       holds the vault key,                               stores blobs,
+ Code, Duq, Hermes…)    encrypts and decrypts                              never decrypts
 ```
 
 `cipher-sync-mcp` is a small MCP server that the agent starts next to itself. It holds the
@@ -226,8 +226,8 @@ claude mcp add vault \
   -- npx -y https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz
 ```
 
-In any other agent that takes MCP servers as a command with environment variables (Claude
-Desktop, Cursor, OpenClaw, Hermes and others), give it the same command in the agent's own
+In any other agent that takes MCP servers as a command with environment variables (OpenClaw,
+Codex, Antigravity, [Duq](https://github.com/duq-ecosystem/duq), Hermes and others), give it the same command in the agent's own
 configuration format:
 
 ```json
