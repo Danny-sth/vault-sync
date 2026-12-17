@@ -51,7 +51,7 @@ export class FileOperationService {
     try {
       const file = this.app.vault.getAbstractFileByPath(path);
       if (file instanceof TFile) {
-        await this.app.vault.delete(file);
+        await this.app.fileManager.trashFile(file);
         return true;
       }
       if (await this.app.vault.adapter.exists(path)) {
@@ -161,7 +161,7 @@ export class FileOperationService {
         if (isEmpty) {
           const folder = this.app.vault.getAbstractFileByPath(folderPath);
           if (folder instanceof TFolder) {
-            await this.app.vault.delete(folder);
+            await this.app.fileManager.trashFile(folder);
           } else {
             await this.app.vault.adapter.rmdir(folderPath, false);
           }
@@ -207,7 +207,7 @@ export class FileOperationService {
         const hasSubfolders = listing.folders.length > 0;
 
         if (!hasRealFiles && !hasSubfolders && listing.files.length === 0) {
-          await this.app.vault.delete(folder);
+          await this.app.fileManager.trashFile(folder);
           deletedFolders.push(folder.path);
           console.debug(`[FileOperationService] Deleted empty folder: ${folder.path}`);
         }
@@ -238,7 +238,7 @@ export class FileOperationService {
   async deleteFile(path: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (file instanceof TFile) {
-      await this.app.vault.delete(file);
+      await this.app.fileManager.trashFile(file);
     } else if (await this.app.vault.adapter.exists(path)) {
       await this.app.vault.adapter.remove(path);
     }

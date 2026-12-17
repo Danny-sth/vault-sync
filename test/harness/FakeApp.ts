@@ -45,6 +45,12 @@ export class FakeApp {
 
   readonly vault: any;
   readonly workspace = { onLayoutReady: (cb: () => void) => cb() };
+  readonly fileManager = {
+    trashFile: async (file: TFile | TFolder): Promise<boolean> => {
+      await this.vault.delete(file);
+      return true;
+    },
+  };
 
   constructor(fs: FakeFsStore = makeFsStore()) {
     this.fs = fs;
