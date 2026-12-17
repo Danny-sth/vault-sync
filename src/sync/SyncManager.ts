@@ -66,6 +66,7 @@ export class SyncManager {
   constructor(app: App, settings: CipherSyncSettings) {
     this.app = app;
     SyncFilter.setConfigDir(app.vault.configDir);
+    SyncFilter.setSyncCode(settings.syncPluginCode);
     this.settings = settings;
     this.stompClient = new StompClient({
       reconnectDelayMs: settings.reconnectDelayMs,
@@ -1025,6 +1026,9 @@ export class SyncManager {
 
     for (const [path] of localHashes) {
       if (localListingIncomplete) break; // can't trust absence — skip deletion inference
+      // Out of sync scope (excluded later than it was synced, like plugin code): its
+      // absence from the listing is the filter's doing, not a deletion.
+      if (!SyncFilter.shouldSync(path)) continue;
       const isProtectedObsidian = SyncFilter.isConfigPath(path) && !SyncFilter.isPluginPath(path);
       if (!localFilePaths.has(path) && !isProtectedObsidian) {
         // CRITICAL: only treat a localState-hash-without-local-file as a user deletion to

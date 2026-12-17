@@ -111,10 +111,14 @@ Run the **Connect** command. The status bar shows 🟢 when the device is connec
   sync tool that copies the vault folder does not carry the key away.
 - **Encryption is on from the start.** A new install does not connect until the passphrase and
   the salt are set, and turning encryption off asks for confirmation.
-- **A server cannot empty your vault.** When the server asks a device to delete more than 20
-  files that are also more than a quarter of what the device has synced, nothing is deleted
-  and you are told. If you did remove them on another device, run **Full sync and apply
-  deletions**.
+- **A server cannot empty your vault.** A deletion made on one of your devices, or through
+  the MCP bridge, is signed with the vault key, and the other devices apply it as your own.
+  A deletion without a signature can only come from the server itself. When such deletions
+  reach more than 20 files that are also more than a quarter of what a device has synced,
+  nothing is deleted and you are told; **Full sync and apply deletions** confirms them.
+- **Plugin code is not synced.** Obsidian runs a plugin's `main.js` with your rights, so synced
+  code would let one compromised device run its code on all the others. Each device installs
+  plugins from the directory; their settings still sync. **Sync plugin code** turns it back on.
 - **A lost or replaced server database deletes nothing.** The server database carries an
   identity. A device that meets another one forgets what it knew about the old server and
   uploads its files again, instead of reading "the server has no such file" as "deleted".

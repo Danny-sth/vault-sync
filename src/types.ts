@@ -82,6 +82,8 @@ export interface CipherSyncSettings {
   deviceName: string;
   autoConnect: boolean;
   syncOnStart: boolean;
+  /** Sync program code in the configuration folder (plugins' main.js). See SyncFilter.setSyncCode. */
+  syncPluginCode: boolean;
   debounceMs: number;
   reconnectDelayMs: number;
   heartbeatIntervalMs: number;
@@ -106,6 +108,7 @@ export const DEFAULT_SETTINGS: CipherSyncSettings = {
   deviceName: '',
   autoConnect: true,
   syncOnStart: true,
+  syncPluginCode: false,
   debounceMs: 500,
   reconnectDelayMs: 5000,
   heartbeatIntervalMs: 10000,

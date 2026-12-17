@@ -12,6 +12,23 @@ export class SyncFilter {
     this.configDir = configDir;
   }
 
+  /**
+   * Whether program code in the configuration folder (plugins' `main.js`) is synced.
+   * Off by default: synced code is run by Obsidian on every other device with the user's
+   * rights, so one compromised device, or anything else that holds the vault key, would run
+   * its code on all of them. Plugins are installed on each device from the directory instead.
+   */
+  private static syncCode = false;
+
+  static setSyncCode(syncCode: boolean): void {
+    this.syncCode = syncCode;
+  }
+
+  /** True for a script inside the configuration folder: something Obsidian would execute. */
+  static isCode(path: string): boolean {
+    return this.isConfigPath(path) && /\.(js|mjs|cjs)$/i.test(path);
+  }
+
   /** True for any path inside the configuration folder. */
   static isConfigPath(path: string): boolean {
     return path.startsWith(`${this.configDir}/`);
@@ -70,7 +87,7 @@ export class SyncFilter {
    */
   static shouldSync(path: string): boolean {
     if (SyncFilter.isConfigPath(path)) {
-      return !this.isDeviceSpecific(path) && !this.matchesExcludePattern(path);
+      return !this.isDeviceSpecific(path) && !this.matchesExcludePattern(path) && (this.syncCode || !this.isCode(path));
     }
 
     return !this.matchesExcludePattern(path);

@@ -1,6 +1,7 @@
 import { App, Modal, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
 import type CipherSyncPlugin from './main';
 import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
+import { SyncFilter } from './sync/SyncFilter';
 import { BRAND } from './ui/brand';
 import { BrandNotice } from './ui/notice';
 
@@ -49,6 +50,12 @@ export class CipherSyncSettingTab extends PluginSettingTab {
         name: 'Sync on connect',
         desc: 'Catch up with the server every time the connection is established.',
         control: { type: 'toggle', key: 'syncOnStart' },
+      },
+      {
+        name: 'Sync plugin code',
+        desc: 'Also sync the program code of community plugins. Off, each device installs its plugins from the directory and only their settings are synced. On, code changed on one device runs on all the others: turn it on only if you trust every device that holds the passphrase.',
+        aliases: ['plugins', 'main.js'],
+        control: { type: 'toggle', key: 'syncPluginCode' },
       },
       {
         name: 'Upload delay',
@@ -136,6 +143,7 @@ export class CipherSyncSettingTab extends PluginSettingTab {
   private async store(key: string, value: unknown): Promise<void> {
     const stored = typeof value === 'string' && TRIMMED_KEYS.has(key) ? value.trim() : value;
     (this.plugin.settings as unknown as Record<string, unknown>)[key] = stored;
+    if (key === 'syncPluginCode') SyncFilter.setSyncCode(stored === true);
     await this.plugin.saveSettings();
   }
 

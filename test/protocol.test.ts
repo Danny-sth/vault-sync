@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { InMemoryServer } from './harness/InMemoryServer';
 import { TestDevice, offlineDelete, offlineWrite } from './harness/TestDevice';
 import { FileChange } from '../src/sync/FileWatcher';
+import { SyncFilter } from '../src/sync/SyncFilter';
 
 /**
  * Протокольные сценарии «два устройства + сервер» на НАСТОЯЩИХ классах плагина
@@ -655,5 +656,34 @@ describe('подписанные удаления (17.12.2026: удаление 
     const b2 = await bootEncrypted('B', b);
     expect(b2.localPaths()).toEqual(paths);
     b2.stop();
+  });
+});
+
+describe('код плагинов выведен из синка (17.12.2026)', () => {
+  it('ранее синкнутый main.js не удаляется ни с сервера, ни с устройства', async () => {
+    const CODE = '.obsidian/plugins/dataview/main.js';
+    try {
+      const a = await bootDevice('A');
+      SyncFilter.setSyncCode(true); // как у устройства с прежней версией: код синкался
+      await a.writeLocal(CODE, 'module.exports = {}');
+      await a.writeLocal('note.md', 'x');
+      await a.scan();
+      await a.connectAndSync();
+      expect(server.livePaths()).toContain(CODE);
+      a.stop();
+
+      // Обновление плагина: SyncManager при старте выключает синк кода (настройка по умолчанию).
+      const a2 = new TestDevice(server, 'A', a.fs, a.local);
+      await a2.start();
+      await a2.connectAndSync();
+      await a2.sm.requestFullSync();
+      await a2.scan();
+
+      expect(server.livePaths()).toContain(CODE);
+      expect(await a2.readLocal(CODE)).toBe('module.exports = {}');
+      a2.stop();
+    } finally {
+      SyncFilter.setSyncCode(false);
+    }
   });
 });

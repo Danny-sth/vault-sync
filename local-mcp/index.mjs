@@ -93,6 +93,14 @@ async function call(name, args) {
   return JSON.parse(text);
 }
 
+/** A path a tool may write to or delete. Obsidian's configuration folder is off limits: plugin
+ *  code and settings there are run and trusted by the app, and this bridge is driven by an AI. */
+function checkWritablePath(p) {
+  const real = checkPath(p);
+  if (real === '.obsidian' || real.startsWith('.obsidian/')) throw new Error('the configuration folder is read-only through this bridge: ' + real);
+  return real;
+}
+
 function checkPath(p) {
   p = (p || '').replace(/\\/g, '/');
   if (!p || p.includes('..') || p.startsWith('/')) throw new Error('invalid vault path: ' + p);
@@ -131,7 +139,7 @@ server.registerTool('vault_write', {
   description: 'Write (create or overwrite) a note in the Obsidian vault. Content is encrypted locally before upload and syncs to all devices.',
   inputSchema: { path: z.string(), content: z.string() },
 }, async ({ path, content }) => {
-  const real = checkPath(path);
+  const real = checkWritablePath(path);
   const blob = encryptBlob(key, real, Buffer.from(content, 'utf8'));
   const r = await call('put_blob', { path: encryptPath(key, real), blobBase64: blob.toString('base64') });
   if (!r.success) throw new Error('write failed: ' + (r.error || 'unknown'));
@@ -145,7 +153,7 @@ server.registerTool('vault_write_file', {
     content_base64: z.string().describe('File bytes, base64'),
   },
 }, async ({ path, content_base64 }) => {
-  const real = checkPath(path);
+  const real = checkWritablePath(path);
   const bytes = Buffer.from(content_base64, 'base64');
   if (!bytes.length) throw new Error('empty file: ' + real);
   const blob = encryptBlob(key, real, bytes);
@@ -168,7 +176,7 @@ server.registerTool('vault_append', {
   description: 'Append text to an existing vault note (creates it if missing).',
   inputSchema: { path: z.string(), content: z.string() },
 }, async ({ path, content }) => {
-  const real = checkPath(path);
+  const real = checkWritablePath(path);
   let full = Buffer.from(content, 'utf8');
   const cur = await call('get_blob', { path: encryptPath(key, real) });
   if (cur.success) full = Buffer.concat([decryptBlob(key, real, Buffer.from(cur.blobBase64, 'base64')), full]);
@@ -187,7 +195,7 @@ server.registerTool('vault_edit', {
     replace_all: z.boolean().optional().describe('Replace every occurrence (default false — old_string must be unique)'),
   },
 }, async ({ path, old_string, new_string, replace_all }) => {
-  const real = checkPath(path);
+  const real = checkWritablePath(path);
   if (!old_string) throw new Error('old_string required');
   if (old_string === new_string) throw new Error('old_string and new_string are identical: nothing to change');
   const cur = await call('get_blob', { path: encryptPath(key, real) });
@@ -209,7 +217,7 @@ server.registerTool('vault_delete', {
   description: 'Delete a note from the Obsidian vault.',
   inputSchema: { path: z.string() },
 }, async ({ path }) => {
-  const real = checkPath(path);
+  const real = checkWritablePath(path);
   // The deletion is signed with the vault key, so devices apply it as the user's own act
   // (an unsigned mass deletion is held back by the plugin as a possible server fault).
   const encPath = encryptPath(key, real);
