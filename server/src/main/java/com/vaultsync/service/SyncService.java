@@ -75,10 +75,10 @@ public class SyncService {
     private final AtomicLong sequenceCounter = new AtomicLong(0);
 
     private static final Set<String> EXCLUDED_DIRS = Set.of(
-            // .trash: Obsidian's device-local корзина — синк корзины держал удалённый мусор
-            // живым на сервере и плодил conflict-копии в самого себя (инцидент 2026-07-09).
-            // NB: серверные пути зашифрованы per-component, поэтому ".trash" здесь ловит
-            // только плейнтекст-развёртывания; для E2EE-волта фильтрует клиент (SyncFilter).
+            // .trash is Obsidian's device-local trash. Syncing it kept deleted files alive on
+            // the server and bred conflict copies of the trash itself.
+            // Server paths are encrypted per component, so ".trash" here matches only
+            // unencrypted deployments; for an encrypted vault the client filters it (SyncFilter).
             ".trash",
             ".git", ".idea", ".smart-env", ".DS_Store", "node_modules", ".vault-sync-versions", ".vault-sync-uploads"
     );

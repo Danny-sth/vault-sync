@@ -21,7 +21,6 @@ import java.util.List;
  * Surviving tools, all E2EE-safe:
  * - list_blobs / get_blob / put_blob / delete_blob — blob CRUD over encrypted paths
  * - get_metadata — size/mtime/type only (no content decryption)
- * - execute_command — whitelisted shell (unrelated to vault content)
  *
  * Clients (e.g. the DUQ duq-vault-mcp plugin) encrypt paths + content locally,
  * list via list_blobs and decrypt paths, and full-text search by pulling blobs and
@@ -33,7 +32,6 @@ import java.util.List;
 public class VaultMcpTools {
 
     private final VaultNoteService noteService;
-    private final CommandExecutionService commandService;
     private final VaultBlobService blobService;
 
     /**
@@ -67,44 +65,6 @@ public class VaultMcpTools {
             return new GetMetadataResult(false, null, "Failed to get metadata: " + e.getMessage());
         } catch (IllegalArgumentException e) {
             return new GetMetadataResult(false, null, "Invalid path: " + e.getMessage());
-        }
-    }
-
-    /**
-     * Execute a pre-approved shell command. Only commands in the whitelist can be executed.
-     * Unrelated to vault content (e.g. VPN connections, git operations).
-     *
-     * @param command Name of the command to execute (e.g., "vpn-russia")
-     * @return Execution result with stdout, stderr, and exit code
-     */
-    @Tool(name = "execute_command", description = "Execute a pre-approved shell command. Only whitelisted commands can be executed. Use this to run system commands like VPN connections, git operations, or other automated tasks.")
-    public ExecuteCommandResult executeCommand(
-            @ToolParam(description = "Name of the command to execute (must be whitelisted, e.g., 'vpn-russia')") String command) {
-        log.info("MCP tool called: execute_command(command={})", command);
-
-        if (command == null || command.isBlank()) {
-            return new ExecuteCommandResult(false, null, -1, null, null, "Command name is required");
-        }
-
-        try {
-            CommandExecutionService.ExecutionResult result = commandService.executeCommand(command);
-            return new ExecuteCommandResult(
-                    result.success(),
-                    result.command(),
-                    result.exitCode(),
-                    result.stdout(),
-                    result.stderr(),
-                    null
-            );
-        } catch (SecurityException e) {
-            log.warn("Security violation in execute_command: {}", e.getMessage());
-            return new ExecuteCommandResult(false, command, -1, null, null, "Access denied: " + e.getMessage());
-        } catch (IOException e) {
-            log.error("Failed to execute command {}: {}", command, e.getMessage());
-            return new ExecuteCommandResult(false, command, -1, null, null, "Execution failed: " + e.getMessage());
-        } catch (Exception e) {
-            log.error("Unexpected error executing command {}", command, e);
-            return new ExecuteCommandResult(false, command, -1, null, null, "Unexpected error: " + e.getMessage());
         }
     }
 
@@ -202,8 +162,5 @@ public class VaultMcpTools {
     }
 
     public record MetadataInfo(String path, boolean isDirectory, long size, long lastModified) {
-    }
-
-    public record ExecuteCommandResult(boolean success, String command, int exitCode, String stdout, String stderr, String error) {
     }
 }

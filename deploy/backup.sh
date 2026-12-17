@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Бэкап данных vault-sync для переезда/восстановления: волт (E2EE-блобы) + H2-метаданные.
-#   ./backup.sh            → /root/vault-sync-backup-<дата>.tar.gz
-#   ./backup.sh -          → tar.gz в stdout (install.sh --restore-from user@old-host)
-# Сервис останавливается на время снятия (консистентность H2 и волта), затем стартует.
+# Back up the server's data for a restore or a move: the vault (encrypted blobs) and the H2 metadata.
+#   ./backup.sh            writes /root/vault-sync-backup-<date>.tar.gz
+#   ./backup.sh -          writes the tar.gz to stdout (install.sh --restore-from user@old-host)
+# The service is stopped while the archive is taken, so the vault and H2 agree, then started.
 set -euo pipefail
 OUT="${1:-/root/vault-sync-backup-$(date +%Y%m%d-%H%M%S).tar.gz}"
 systemctl stop vault-sync

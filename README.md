@@ -123,6 +123,10 @@ The server also exposes the encrypted vault over the
 tools to read, search, write and edit notes. Decryption happens on your machine. The server
 still sees only ciphertext.
 
+The bridge needs `VAULT_MCP_URL` (the address of the server's `/mcp` endpoint), the MCP token in
+`~/.config/vault-sync/mcp-token`, and the passphrase and salt in `~/.config/vault-sync/key.txt`
+as `VAULT_PASSPHRASE=` and `VAULT_SALT_B64=` lines.
+
 ## Repository layout
 
 | Path | What it is |
@@ -131,7 +135,8 @@ still sees only ciphertext.
 | `test/` | Protocol test bench: real sync classes against an in-memory server |
 | `server/` | The sync server (Java 21, Spring Boot, embedded H2) |
 | `local-mcp/` | MCP bridge that decrypts on your computer |
-| `deploy/` | Scripts for running the server as a systemd service |
+| `deploy/` | Scripts for running the server as a systemd service on Debian or Ubuntu |
+| `docs/` | [Encryption design](docs/encryption-design.md) |
 
 ## Development
 

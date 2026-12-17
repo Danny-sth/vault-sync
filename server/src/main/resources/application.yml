@@ -48,22 +48,12 @@ spring:
 vault-sync:
   storage-path: ${VAULT_SYNC_STORAGE:/opt/vault-sync/files}
   token: ${VAULT_SYNC_TOKEN:}
-  # Опциональные ДОП. волты (мультиюзер): каждый поднимается отдельным Spring-контекстом в
-  # этом же процессе — свой порт/watcher-поток/H2/storage/токены. Пусто → только основной волт.
-  # Пример элемента: { id: lera, port: 8445, storagePath: /opt/obsidian-vault-lera,
-  #   token: <sync-token>, mcpToken: <mcp-token>, dbPath: /opt/vault-sync-lera/data }
+  # Optional extra vaults (several users): each one runs as its own Spring context in this
+  # process, with its own port, watcher thread, H2 database, storage and tokens. Empty: only
+  # the main vault. Example: { id: alice, port: 8445, storagePath: /opt/obsidian-vault-alice,
+  #   token: <sync-token>, mcpToken: <mcp-token>, dbPath: /opt/vault-sync-alice/data }
   extra-vaults: []
   tombstone-ttl-days: ${TOMBSTONE_TTL_DAYS:14}
-  # Daily note auto-creation (in-process scheduler, see DailyNoteScheduler)
-  daily-note:
-    timezone: ${VAULT_SYNC_DAILY_TZ:Asia/Almaty}
-  # Command execution (whitelist only)
-  commands-path: ${VAULT_SYNC_COMMANDS:/opt/vault-sync/commands}
-  command-timeout-seconds: ${VAULT_SYNC_COMMAND_TIMEOUT:30}
-  allowed-commands:
-    - vpn-russia
-    - git-status
-    - git-pull
 
 # MCP Server Configuration - Streamable HTTP transport (MCP spec 2025-03-26)
 spring.ai.mcp.server:

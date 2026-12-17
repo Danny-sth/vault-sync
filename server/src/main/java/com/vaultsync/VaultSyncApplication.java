@@ -21,17 +21,18 @@ public class VaultSyncApplication {
     }
 
     /**
-     * Опциональные ДОПОЛНИТЕЛЬНЫЕ волты в рамках этого же приложения.
+     * Optional extra vaults inside the same application.
      *
-     * <p>Каждый доп. волт поднимается как самостоятельный Spring-контекст в том же JVM-процессе:
-     * свой встроенный Tomcat + свой watcher-поток + своя H2-БД + свой storage-path и токены.
-     * Включается списком {@code vault-sync.extra-vaults} в конфиге; по умолчанию список пуст —
-     * работает только основной волт (владельца), поведение не меняется.
+     * <p>Every extra vault runs as an independent Spring context in the same JVM process: its
+     * own embedded Tomcat, watcher thread, H2 database, storage path and tokens. The list
+     * {@code vault-sync.extra-vaults} in the configuration turns it on. It is empty by default,
+     * and then only the main vault runs.
      *
-     * <p>Так доп. волт (например, члена семьи) добавляется БЕЗ отдельного процесса/сервиса и БЕЗ
-     * правок остального кода: существующие бины (FileStorageService, VaultWatcherService, sync,
-     * datasource) инстанцируются в дочернем контексте с переопределёнными {@code vault-sync.*} и
-     * {@code server.port}. Изоляция полная — отдельный поток и отдельная БД на волт.
+     * <p>This adds a vault, for a family member for example, without another process or
+     * service and without touching the rest of the code: the existing beans (FileStorageService,
+     * VaultWatcherService, sync, datasource) are instantiated in the child context with
+     * {@code vault-sync.*} and {@code server.port} overridden. Isolation is complete: one
+     * thread and one database per vault.
      */
     static void startExtraVaults(Environment env) {
         List<ExtraVault> vaults = Binder.get(env)

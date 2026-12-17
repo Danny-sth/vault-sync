@@ -1,13 +1,14 @@
 package com.vaultsync;
 
 /**
- * Описание дополнительного волта ({@code vault-sync.extra-vaults[]}).
+ * An additional vault ({@code vault-sync.extra-vaults[]}).
  *
- * <p>Каждый доп. волт изолирован: свой {@code port}, {@code storagePath}, токены и H2-БД
- * ({@code dbPath}). {@link #toArgs()} отдаёт это как command-line аргументы ({@code --key=val})
- * для дочернего Spring-контекста — именно command-line, т.к. он имеет ВЫСШИЙ приоритет и
- * перебивает {@code application.yml} из jar (а {@code SpringApplicationBuilder.properties()} —
- * это defaultProperties с НИЗШИМ приоритетом, их application.yml перекрывает).
+ * <p>Every extra vault is isolated: its own {@code port}, {@code storagePath}, tokens and H2
+ * database ({@code dbPath}). {@link #toArgs()} returns them as command-line arguments
+ * ({@code --key=val}) for the child Spring context. Command-line arguments have the highest
+ * priority and override the {@code application.yml} in the jar, while
+ * {@code SpringApplicationBuilder.properties()} sets default properties, which
+ * application.yml overrides.
  */
 public record ExtraVault(
         String id,
@@ -15,23 +16,20 @@ public record ExtraVault(
         String storagePath,
         String token,
         String mcpToken,
-        String dbPath,
-        String commandsPath) {
+        String dbPath) {
 
     String[] toArgs() {
         String data = dbPath != null ? dbPath : (storagePath + "/.vault-sync-meta");
-        String commands = commandsPath != null ? commandsPath : (data + "/commands");
         return new String[] {
             "--server.port=" + port,
-            // За nginx — plain HTTP, без своего SSL/keystore.
+            // Plain HTTP behind a reverse proxy: no SSL or keystore of its own.
             "--server.ssl.enabled=false",
             "--vault-sync.storage-path=" + storagePath,
             "--vault-sync.token=" + token,
             "--vault-sync.mcp-token=" + mcpToken,
             "--spring.datasource.url=jdbc:h2:file:" + data + "/metadata;DB_CLOSE_DELAY=-1",
-            "--vault-sync.commands-path=" + commands,
             "--spring.ai.mcp.server.name=vault-sync-" + id,
-            // Дочерний контекст не поднимает ещё доп. волты (рекурсия) — список пуст.
+            // A child context starts no extra vaults of its own (no recursion): the list is empty.
             "--vault-sync.extra-vaults=",
         };
     }

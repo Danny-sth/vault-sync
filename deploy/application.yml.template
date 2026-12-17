@@ -1,4 +1,4 @@
-# /opt/vault-sync/application.yml — рендерит install.sh из deploy/.env (секреты в git не попадают).
+# /opt/vault-sync/application.yml, rendered by install.sh from deploy/.env (secrets stay out of git).
 server:
   port: 8444
 
@@ -19,12 +19,10 @@ spring:
       max-request-size: 100MB
   mvc:
     async:
-      # MCP Streamable HTTP держит ответ в async-режиме; если клиент обрывает
-      # соединение не по протоколу (FIN без штатного MCP close), Spring сам
-      # этого не замечает и async-контекст висит вечно — сокет остаётся в
-      # CLOSE_WAIT навсегда (инцидент 2026-10-01: ~1800 таких сокетов забили
-      # Tomcat maxConnections, сервер перестал отвечать даже на localhost).
-      # Таймаут принудительно завершает зависший async-контекст.
+      # MCP Streamable HTTP keeps the response open in async mode. When a client drops the
+      # connection without the MCP close, Spring does not notice, the async context hangs
+      # forever and the socket stays in CLOSE_WAIT. Enough of them exhaust Tomcat's
+      # connection limit and the server stops answering. The timeout ends a hung context.
       request-timeout: 60000
 
 vault-sync:
@@ -33,9 +31,6 @@ vault-sync:
   mcp-token: ${VAULT_SYNC_MCP_TOKEN}
   tombstone-ttl-days: 14
   max-json-string-length: 15000000
-  commands-path: /opt/vault-sync/commands
-  command-timeout-seconds: 30
-  allowed-commands: vpn-russia,git-status,git-pull
 
 spring.ai.mcp.server:
   enabled: true

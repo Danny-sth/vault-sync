@@ -12,7 +12,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Tests for VaultMcpTools. Under E2EE only blob/metadata/command tools survive;
+ * Tests for VaultMcpTools. Under E2EE only blob/metadata tools survive;
  * the legacy plaintext note/folder tools were removed, so only get_metadata is
  * exercised here (get_blob/put_blob/list_blobs/delete_blob delegate to a mocked
  * VaultBlobService and are covered at the service/integration layer).
@@ -27,9 +27,8 @@ class VaultMcpToolsTest {
     @BeforeEach
     void setUp() {
         VaultNoteService service = new VaultNoteService(tempDir.toString());
-        CommandExecutionService commandService = Mockito.mock(CommandExecutionService.class);
         VaultBlobService blobService = Mockito.mock(VaultBlobService.class);
-        tools = new VaultMcpTools(service, commandService, blobService);
+        tools = new VaultMcpTools(service, blobService);
     }
 
     @Test

@@ -1,6 +1,6 @@
 # /etc/systemd/system/vault-sync.service
 [Unit]
-Description=Vault Sync Server
+Description=Cipher Sync server
 After=network.target
 
 [Service]

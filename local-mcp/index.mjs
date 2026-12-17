@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Local stdio MCP server for the E2EE vault — runs on Danny's machine, decrypts locally.
+// Local stdio MCP server for the encrypted vault: runs on your computer and decrypts there.
 // Bridges Claude Code (stdio) to the remote vault-sync MCP endpoint (streamable HTTP,
 // static bearer): blobs travel encrypted, key never leaves this machine / the VPS.
 //
 // Tools: vault_read / vault_write / vault_write_file / vault_read_file / vault_edit / vault_append / vault_delete / vault_list / vault_search.
 // Credentials: ~/.config/vault-sync/key.txt (VAULT_PASSPHRASE/VAULT_SALT_B64 lines, same
 // format as /root/vault-sync-key.txt) and ~/.config/vault-sync/mcp-token.
-// Env overrides: VAULT_MCP_URL, VAULT_MCP_TOKEN, VAULT_PASSPHRASE, VAULT_SALT_B64.
+// VAULT_MCP_URL is required: the address of the server's /mcp endpoint.
+// Env overrides: VAULT_MCP_TOKEN, VAULT_PASSPHRASE, VAULT_SALT_B64, VAULT_EDGE_TOKEN.
 import { readFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +19,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { deriveKey, encryptBlob, decryptBlob, encryptPath, decryptPath } from '../server/scripts/vault-crypto.mjs';
 
 const CONFIG_DIR = join(homedir(), '.config', 'vault-sync');
-const UPSTREAM_URL = process.env.VAULT_MCP_URL || 'https://vault.on-za-menya.online/vault-mcp';
+const UPSTREAM_URL = process.env.VAULT_MCP_URL;
+if (!UPSTREAM_URL) throw new Error('VAULT_MCP_URL is not set: the address of the server\'s /mcp endpoint');
 
 function loadKey() {
   let pass = process.env.VAULT_PASSPHRASE, salt = process.env.VAULT_SALT_B64;
@@ -41,13 +43,13 @@ function loadToken() {
   throw new Error('no MCP token (~/.config/vault-sync/mcp-token or VAULT_MCP_TOKEN)');
 }
 
-// Perimeter token checked by duq-nginx (X-Auth-Token, same one the Obsidian plugin sends);
-// the Bearer above is vault-sync's own MCP auth behind it.
+// Optional token for a reverse proxy that guards the server with its own X-Auth-Token check.
+// The Bearer above is the server's own MCP auth behind it.
 function loadEdgeToken() {
   if (process.env.VAULT_EDGE_TOKEN) return process.env.VAULT_EDGE_TOKEN;
   const file = join(CONFIG_DIR, 'edge-token');
   if (existsSync(file)) return readFileSync(file, 'utf8').trim();
-  throw new Error('no edge token (~/.config/vault-sync/edge-token or VAULT_EDGE_TOKEN)');
+  return null;
 }
 
 const key = loadKey();
@@ -60,20 +62,20 @@ async function getUpstream() {
   if (upstream) return upstream;
   const client = new Client({ name: 'vault-local-mcp', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(UPSTREAM_URL), {
-    requestInit: { headers: { Authorization: `Bearer ${token}`, 'X-Auth-Token': edgeToken } },
+    requestInit: { headers: { Authorization: `Bearer ${token}`, ...(edgeToken ? { 'X-Auth-Token': edgeToken } : {}) } },
   }));
   upstream = client;
   return upstream;
 }
 
-// Сервер перезапустился / сессия протухла (MCP spec: неизвестная сессия → 404, клиент
-// обязан начать новую) или обрыв связи → сбросить клиента и повторить вызов один раз.
+// The server restarted or the session expired (MCP: an unknown session answers 404 and the
+// client must start a new one), or the connection dropped: reset the client and retry once.
 const RECONNECT_RE = /Session not found|\b404\b|\b502\b|\b503\b|fetch failed|ECONNRESET|socket hang up|terminated/i;
 
 async function resetUpstream() {
   const old = upstream;
   upstream = null;
-  try { await old?.close(); } catch { /* сессия уже мертва */ }
+  try { await old?.close(); } catch { /* the session is already gone */ }
 }
 
 async function call(name, args) {
@@ -105,7 +107,7 @@ async function listPaths(prefix, sinceMs) {
     if (prefix && !real.startsWith(prefix)) continue;
     out.push({ path: real, mtime: b.mtime });
   }
-  // С since — новое сверху (сам факт свежести и есть смысл запроса); без — алфавит, как раньше.
+  // With `since` the newest come first, since freshness is the point of the query. Without it: alphabetical.
   out.sort(sinceMs ? (a, b) => b.mtime - a.mtime : (a, b) => a.path.localeCompare(b.path));
   return out.map((o) => o.path);
 }
@@ -115,7 +117,7 @@ const text = (s) => ({ content: [{ type: 'text', text: s }] });
 const server = new McpServer({ name: 'vault', version: '1.0.0' });
 
 server.registerTool('vault_read', {
-  description: 'Read a note from the Obsidian vault (decrypted plaintext). Path is the real vault path, e.g. "Coding/duq/Roadmap.md".',
+  description: 'Read a note from the Obsidian vault (decrypted plaintext). Path is the real vault path, e.g. "Projects/Roadmap.md".',
   inputSchema: { path: z.string().describe('Vault path, e.g. "Daily/08.07.2026.md"') },
 }, async ({ path }) => {
   const real = checkPath(path);
@@ -178,7 +180,7 @@ server.registerTool('vault_append', {
 server.registerTool('vault_edit', {
   description: 'Edit a note by EXACT string replacement — changes ONLY the matched fragment, the rest of the note stays intact. This is THE tool for targeted edits to existing notes (safer than vault_write, which overwrites everything). old_string must match the current note text verbatim (read it first with vault_read); if it is not unique, extend it or pass replace_all=true.',
   inputSchema: {
-    path: z.string().describe('Vault path, e.g. "Coding/duq/Roadmap.md"'),
+    path: z.string().describe('Vault path, e.g. "Projects/Roadmap.md"'),
     old_string: z.string().describe('Exact existing fragment to replace (verbatim match)'),
     new_string: z.string().describe('Replacement text (empty string deletes the fragment)'),
     replace_all: z.boolean().optional().describe('Replace every occurrence (default false — old_string must be unique)'),
@@ -186,20 +188,20 @@ server.registerTool('vault_edit', {
 }, async ({ path, old_string, new_string, replace_all }) => {
   const real = checkPath(path);
   if (!old_string) throw new Error('old_string required');
-  if (old_string === new_string) throw new Error('old_string и new_string совпадают — нечего менять');
+  if (old_string === new_string) throw new Error('old_string and new_string are identical: nothing to change');
   const cur = await call('get_blob', { path: encryptPath(key, real) });
   if (!cur.success) throw new Error('not found: ' + real);
   const content = decryptBlob(key, real, Buffer.from(cur.blobBase64, 'base64')).toString('utf8');
   const count = content.split(old_string).length - 1;
-  if (count === 0) throw new Error(`old_string не найдена в ${real}: ${old_string.slice(0, 60)}…`);
-  if (count > 1 && !replace_all) throw new Error(`old_string не уникальна (${count} совпадений) — расширь фрагмент или передай replace_all=true`);
-  // Замена функцией: строковый new_string JS трактует как шаблон ($`, $', $&, $1) — 15.10.2026 `$`` в правке
-  // вставил весь текст до совпадения, и заметка Architecture-Now удвоилась.
+  if (count === 0) throw new Error(`old_string not found in ${real}: ${old_string.slice(0, 60)}…`);
+  if (count > 1 && !replace_all) throw new Error(`old_string is not unique (${count} matches): extend the fragment or pass replace_all=true`);
+  // Replace through a function: JS reads a string new_string as a pattern ($`, $', $&, $1),
+  // and a `$`` in an edit once inserted the whole text before the match and doubled a note.
   const updated = replace_all ? content.split(old_string).join(new_string) : content.replace(old_string, () => new_string);
   const blob = encryptBlob(key, real, Buffer.from(updated, 'utf8'));
   const r = await call('put_blob', { path: encryptPath(key, real), blobBase64: blob.toString('base64') });
   if (!r.success) throw new Error('edit failed: ' + (r.error || 'unknown'));
-  return text(`ok: ${real} — ${replace_all ? count : 1} замен(а), теперь ${Buffer.byteLength(updated)} bytes. Остальное содержимое не тронуто.`);
+  return text(`ok: ${real}: ${replace_all ? count : 1} replacement(s), now ${Buffer.byteLength(updated)} bytes. The rest of the note is untouched.`);
 });
 
 server.registerTool('vault_delete', {
@@ -222,16 +224,15 @@ server.registerTool('vault_list', {
   return text(paths.length ? paths.join('\n') : '(empty)');
 });
 
-// Поиск идёт по словам, а не по точной подстроке: вопрос задают фразой («где Денис живёт»),
-// а в заметке написано иначе («Сейчас живёт во Флорианополисе»). Совпадением считается заметка,
-// где встретились все слова запроса; строки с ними и показываем. Диакритика снимается, чтобы
-// «Florianópolis» и «Florianopolis» были одним словом.
+// Search goes by words, not by an exact substring: the question is a phrase ("where does the
+// author live") and the note says it differently ("now lives in São Paulo"). Diacritics are
+// stripped, so "São Paulo" and "Sao Paulo" are the same words.
 const CYR = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ж: 'zh', з: 'z', и: 'i', й: 'i',
   к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h',
   ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
 
-// Одна форма записи для сравнения: без регистра, без диакритики (ё → е, ó → o) и с кириллицей,
-// переписанной латиницей, — тогда «Florianopolis» находит «Флорианополис» и наоборот.
+// One spelling for comparison: no case, no diacritics (ё → е, ó → o), and Cyrillic written
+// in Latin letters, so a query in either script finds a note in the other.
 const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/[\u0430-\u044f]/g, (ch) => (ch in CYR ? CYR[ch] : ch));
 const wordsOf = (s) => fold(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
@@ -254,9 +255,9 @@ server.registerTool('vault_search', {
   const words = wordsOf(query);
   if (!words.length) return text('no matches');
   const paths = (await listPaths(prefix || '')).filter((p) => p.endsWith('.md'));
-  // Спрашивают фразой, а в заметке написано своими словами: требовать все слова нельзя. Вместо
-  // этого считаем вес: редкое слово запроса («живёт») говорит о заметке больше, чем частое
-  // («Денис», которое есть почти везде). Поэтому сначала собираем совпадения, потом ранжируем.
+  // The question is a phrase and the note uses its own words, so requiring every word would
+  // miss it. Words are weighted instead: a rare query word says more about a note than one
+  // found almost everywhere. Matches are collected first and ranked afterwards.
   const found = [];
   const seen = new Map(words.map((w) => [w, 0]));
   for (const real of paths) {
@@ -279,8 +280,8 @@ server.registerTool('vault_search', {
     for (const w of hit) seen.set(w, seen.get(w) + 1);
     found.push({ words: hit, times, lines });
   }
-  // Слово тем весомее, чем в меньшем числе заметок оно встречается; заметка тем выше, чем чаще
-  // это слово в ней самой — так «живёт во Флорианополисе» обгоняет случайное «живёт» в девлоге.
+  // A word weighs more the fewer notes contain it, and a note ranks higher the more often
+  // the word occurs in it.
   const weight = (w) => 1 / Math.log(1 + (seen.get(w) || 1));
   for (const f of found) {
     f.score = [...f.words].reduce(
