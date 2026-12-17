@@ -11,6 +11,8 @@ Edit a note on your laptop and it is on your phone a moment later. The server in
 only ever stores ciphertext: it cannot read your notes, and it cannot even see what they are
 called.
 
+![A line typed on the laptop appears on the phone, and a checkbox ticked on the phone appears on the laptop](docs/screenshots/demo.gif)
+
 ![The same vault on a device and on the server](docs/screenshots/server-view.png)
 
 ## Features
