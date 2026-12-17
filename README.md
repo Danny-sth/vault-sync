@@ -11,6 +11,8 @@ Edit a note on your laptop and it is on your phone a moment later. The server in
 only ever stores ciphertext: it cannot read your notes, and it cannot even see what they are
 called.
 
+![The same vault on a device and on the server](docs/screenshots/server-view.png)
+
 ## Features
 
 - **Real-time, both ways.** Changes travel over a WebSocket as you make them, on desktop and mobile.
@@ -21,6 +23,10 @@ called.
 - **Safe deletions.** A file is removed only when the server recorded its deletion. A file that is merely missing is never treated as deleted.
 - **Syncs settings too.** Themes, snippets, hotkeys and other plugins follow you between devices. Workspace layout stays per device.
 - **Self-hosted.** One small Java service and a folder on your own machine. No third-party cloud, no subscription.
+
+| A synced vault | The plugin's settings |
+|---|---|
+| ![A synced vault](docs/screenshots/vault.png) | ![Settings](docs/screenshots/settings.png) |
 
 ## What you need to know before installing
 
