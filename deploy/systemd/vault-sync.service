@@ -5,11 +5,39 @@ After=network.target
 
 [Service]
 Type=simple
-User=root
+User=vault-sync
+Group=vault-sync
 WorkingDirectory=/opt/vault-sync
 ExecStart=/usr/bin/java -Dorg.apache.tomcat.websocket.textBufferSize=4194304 -Dorg.apache.tomcat.websocket.binaryBufferSize=4194304 -Xmx512m -Xms64m -XX:MaxMetaspaceSize=256m -XX:+UseSerialGC -jar /opt/vault-sync/vault-sync.jar --spring.config.location=/opt/vault-sync/application.yml
 Restart=always
 RestartSec=10
+
+# The server needs its jar and config (read), the vault and its database (write), and the
+# network. Nothing else: a hole in it must not become root on the host.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/opt/obsidian-vault /opt/vault-sync/data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

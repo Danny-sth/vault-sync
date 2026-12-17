@@ -75,6 +75,16 @@ if [ -n "$RESTORE_FROM" ] || [ -n "$RESTORE" ]; then
   CFG_CHANGED=1
 fi
 
+log "service user (the server does not run as root)"
+id -u vault-sync >/dev/null 2>&1 || useradd --system --home-dir "$OPT" --shell /usr/sbin/nologin vault-sync
+if [ -n "$(find "$VAULT" "$OPT/data" "$OPT/application.yml" ! -user vault-sync -print -quit)" ]; then
+  # Stopped first: a chown reaches the running watcher as a change of every file.
+  systemctl stop vault-sync 2>/dev/null || true
+  chown -R vault-sync:vault-sync "$VAULT" "$OPT/data" "$OPT/application.yml"
+  CFG_CHANGED=1
+fi
+chmod 750 "$VAULT" "$OPT/data"
+
 log "systemd service"
 install -m 644 "$DEPLOY/systemd/vault-sync.service" /etc/systemd/system/vault-sync.service
 systemctl daemon-reload
