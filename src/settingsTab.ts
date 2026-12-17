@@ -75,7 +75,7 @@ export class CipherSyncSettingTab extends PluginSettingTab {
           },
           {
             name: 'Passphrase',
-            desc: 'Secret the vault key is derived from. Must be identical on every device. It never leaves the device.',
+            desc: 'Secret the vault key is derived from. Must be identical on every device. It never leaves the device and is kept in the system keychain, not in the plugin folder.',
             aliases: ['password', 'key'],
             render: (setting) => this.renderSecret(setting, 'encryptionPassphrase', false),
           },
@@ -118,6 +118,22 @@ export class CipherSyncSettingTab extends PluginSettingTab {
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
+    if (key === 'encryptionEnabled' && value === false) {
+      // Never by a slip of the finger: without encryption everything goes to the server readable.
+      new ConfirmModal(
+        this.app,
+        'Turn encryption off?',
+        'Without encryption the names and the content of your notes reach the server as plain text, readable by anyone with access to it. Notes encrypted earlier stop syncing on this device.',
+        'Turn off',
+        () => void this.store(key, false),
+        () => this.update()
+      ).open();
+      return;
+    }
+    await this.store(key, value);
+  }
+
+  private async store(key: string, value: unknown): Promise<void> {
     const stored = typeof value === 'string' && TRIMMED_KEYS.has(key) ? value.trim() : value;
     (this.plugin.settings as unknown as Record<string, unknown>)[key] = stored;
     await this.plugin.saveSettings();
@@ -177,10 +193,13 @@ class ConfirmModal extends Modal {
     private readonly title: string,
     private readonly message: string,
     private readonly confirmText: string,
-    private readonly onConfirm: () => void
+    private readonly onConfirm: () => void,
+    private readonly onCancel: () => void = () => {}
   ) {
     super(app);
   }
+
+  private confirmed = false;
 
   onOpen(): void {
     this.setTitle(this.title);
@@ -191,6 +210,7 @@ class ConfirmModal extends Modal {
         button
           .setButtonText(this.confirmText)
           .onClick(() => {
+            this.confirmed = true;
             this.close();
             this.onConfirm();
           })
@@ -199,5 +219,6 @@ class ConfirmModal extends Modal {
 
   onClose(): void {
     this.contentEl.empty();
+    if (!this.confirmed) this.onCancel();
   }
 }

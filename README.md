@@ -105,6 +105,12 @@ Run the **Connect** command. The status bar shows 🟢 when the device is connec
 
 ### Safety nets
 
+- **Secrets are not in the vault folder.** The passphrase, the salt and the server token are
+  kept in Obsidian's keychain, encrypted by the operating system (Keychain, DPAPI, libsecret,
+  the mobile keystore). The plugin's `data.json` holds none of them, so a backup or another
+  sync tool that copies the vault folder does not carry the key away.
+- **Encryption is on from the start.** A new install does not connect until the passphrase and
+  the salt are set, and turning encryption off asks for confirmation.
 - **A server cannot empty your vault.** When the server asks a device to delete more than 20
   files that are also more than a quarter of what the device has synced, nothing is deleted
   and you are told. If you did remove them on another device, run **Full sync and apply

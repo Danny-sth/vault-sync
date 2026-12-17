@@ -38,7 +38,8 @@ describe('deviceId — UUID', () => {
       expect(first.save).toBe(true);
       expect(first.settings).toMatchObject({ serverUrl: 'wss://x/ws', token: 't', deviceName: 'ноут', encryptionEnabled: true });
 
-      const again = resolveSettings({ ...stored, deviceId: first.settings.deviceId });
+      // После сохранения токен лежит в связке ключей, в data.json его нет.
+      const again = resolveSettings({ ...stored, token: '', deviceId: first.settings.deviceId }, { token: 't' });
       expect(again.settings.deviceId).toBe(first.settings.deviceId);
       expect(again.save).toBe(false);
     },

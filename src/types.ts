@@ -81,6 +81,7 @@ export interface CipherSyncSettings {
   // download — the server stores and hashes only ciphertext blobs. The passphrase
   // and salt never leave the device. Both passphrase and salt must match across
   // all devices, or they cannot read each other's files.
+  // The token, the passphrase and the salt live in the keychain, not in data.json (see settings.ts).
   encryptionEnabled: boolean;
   encryptionPassphrase: string;
   /** Per-vault salt, base64. Generated once; must be identical on every device. */
@@ -99,7 +100,7 @@ export const DEFAULT_SETTINGS: CipherSyncSettings = {
   heartbeatIntervalMs: 10000,
   syncTimeoutMs: 120000,
   retryAttempts: 3,
-  encryptionEnabled: false,
+  encryptionEnabled: true,
   encryptionPassphrase: '',
   encryptionSaltB64: '',
 };

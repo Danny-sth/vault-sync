@@ -109,7 +109,8 @@ export class TestDevice {
     readonly local: LocalStateStore = makeLocalStateStore(),
   ) {
     this.app = new FakeApp(fs);
-    this.settings = { ...DEFAULT_SETTINGS, deviceId, debounceMs: 0, retryAttempts: 1, autoConnect: false };
+    // Protocol scenarios run without the cipher: it has its own tests (crypto, vectors).
+    this.settings = { ...DEFAULT_SETTINGS, deviceId, debounceMs: 0, retryAttempts: 1, autoConnect: false, encryptionEnabled: false };
   }
 
   /** Boot the plugin core: real SyncManager with fake transport/state injected. */

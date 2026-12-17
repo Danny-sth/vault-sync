@@ -1,7 +1,7 @@
 import { Plugin, TFile } from 'obsidian';
 import { SyncManager } from './sync/SyncManager';
 import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
-import { resolveSettings } from './settings';
+import { resolveSettings, SECRET_KEYS, secretId, withoutSecrets, type Secrets } from './settings';
 import { CipherSyncSettingTab } from './settingsTab';
 import { BRAND } from './ui/brand';
 import { BrandNotice } from './ui/notice';
@@ -126,17 +126,26 @@ export default class CipherSyncPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const stored = (await this.loadData()) as Partial<CipherSyncSettings> | null;
-    const { settings, save } = resolveSettings(stored);
+    const secrets: Partial<Secrets> = {};
+    for (const key of SECRET_KEYS) secrets[key] = this.app.secretStorage.getSecret(secretId(key)) ?? undefined;
+    const { settings, save } = resolveSettings(stored, secrets);
     this.settings = settings;
     if (save) {
       await this.saveSettings();
-      if (stored?.deviceId) {
+      if (stored?.deviceId && stored.deviceId !== settings.deviceId) {
         new BrandNotice(BRAND, 'info', `Device ID “${stored.deviceId}” was replaced with ${settings.deviceId}.`);
       }
     }
   }
 
+  /** Secrets go to the keychain, the rest to data.json. */
   async saveSettings(): Promise<void> {
-    await this.saveData(this.settings);
+    for (const key of SECRET_KEYS) {
+      const id = secretId(key);
+      if (this.app.secretStorage.getSecret(id) !== (this.settings[key] || null)) {
+        this.app.secretStorage.setSecret(id, this.settings[key]);
+      }
+    }
+    await this.saveData(withoutSecrets(this.settings));
   }
 }
