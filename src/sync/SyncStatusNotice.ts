@@ -23,7 +23,7 @@ export class SyncStatusNotice {
       this.begin(message);
       return;
     }
-    this.notice.setMessage(`🔄 Vault Sync · ${message}`);
+    this.notice.setMessage(`🔄 Cipher Sync · ${message}`);
   }
 
   /** Final success line; auto-hides after a moment. */
@@ -39,7 +39,7 @@ export class SyncStatusNotice {
   }
 
   private set(icon: string, message: string, durationMs: number): void {
-    const text = `${icon} Vault Sync · ${message}`;
+    const text = `${icon} Cipher Sync · ${message}`;
     if (this.notice) {
       this.notice.setMessage(text);
       if (durationMs > 0) {

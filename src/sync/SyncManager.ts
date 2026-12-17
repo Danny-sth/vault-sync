@@ -10,7 +10,7 @@ import { SyncStatusNotice } from './SyncStatusNotice';
 import { tombstoneApplies as decideTombstone } from './TombstoneLogic';
 import { VaultCipher } from '../crypto/VaultCipher';
 import {
-  VaultSyncSettings,
+  CipherSyncSettings,
   ServerMessage,
   FileChangedMessage,
   FileDeletedMessage,
@@ -21,7 +21,7 @@ import {
 
 export class SyncManager {
   private app: App;
-  private settings: VaultSyncSettings;
+  private settings: CipherSyncSettings;
   private stompClient: StompClient;
   private fileWatcher: FileWatcher;
   private localState: LocalState;
@@ -56,7 +56,7 @@ export class SyncManager {
 
   onConnectionChange?: (connected: boolean) => void;
 
-  constructor(app: App, settings: VaultSyncSettings) {
+  constructor(app: App, settings: CipherSyncSettings) {
     this.app = app;
     SyncFilter.setConfigDir(app.vault.configDir);
     this.settings = settings;
@@ -65,7 +65,7 @@ export class SyncManager {
       heartbeatIntervalMs: settings.heartbeatIntervalMs,
       syncTimeoutMs: settings.syncTimeoutMs,
     });
-    this.localState = new LocalState();
+    this.localState = new LocalState(app.vault.getName());
     this.fileWatcher = new FileWatcher(app);
     this.apiClient = new SyncApiClient(settings);
     this.fileOps = new FileOperationService(app);
@@ -96,7 +96,7 @@ export class SyncManager {
     }
     if (!this.settings.encryptionPassphrase || !this.settings.encryptionSaltB64) {
       this.cipher = null;
-      console.error('[VaultSync] Encryption enabled but passphrase/salt missing — refusing to sync');
+      console.error('[CipherSync] Encryption enabled but passphrase/salt missing — refusing to sync');
       this.status.error('encryption: passphrase or salt is missing');
       return;
     }
@@ -105,10 +105,10 @@ export class SyncManager {
     try {
       const salt = Uint8Array.from(atob(this.settings.encryptionSaltB64), (c) => c.charCodeAt(0));
       this.cipher = await VaultCipher.fromPassphrase(this.settings.encryptionPassphrase, salt);
-      console.debug('[VaultSync] E2EE enabled — content encrypted client-side');
+      console.debug('[CipherSync] E2EE enabled — content encrypted client-side');
     } catch (e) {
       this.cipher = null;
-      console.error('[VaultSync] E2EE init failed (bad salt?):', e);
+      console.error('[CipherSync] E2EE init failed (bad salt?):', e);
       this.status.error('encryption: the salt is not valid Base64');
     }
   }
@@ -121,7 +121,7 @@ export class SyncManager {
    */
   private assertCipherConsistent(): void {
     if (this.settings.encryptionEnabled && !this.cipher) {
-      throw new Error('VaultSync: E2EE enabled but cipher not initialised (passphrase/salt?) — refusing plaintext I/O');
+      throw new Error('CipherSync: E2EE enabled but cipher not initialised (passphrase/salt?) — refusing plaintext I/O');
     }
   }
 
@@ -172,7 +172,7 @@ export class SyncManager {
       // Catch-up (incremental sync + pending ops) runs from handleConnectionChange,
       // which also covers silent stompjs auto-reconnects — one recovery path.
     } catch (e) {
-      console.error('[VaultSync] Connection failed:', e);
+      console.error('[CipherSync] Connection failed:', e);
       this.status.error('cannot reach the server');
     }
   }
@@ -195,7 +195,7 @@ export class SyncManager {
     this.connectionState = state;
 
     if (state === 'connected') {
-      console.debug('[VaultSync] Connected');
+      console.debug('[CipherSync] Connected');
       this.onConnectionChange?.(true);
       // Catch up on everything missed while offline — this fires on the FIRST connect
       // and on every silent stompjs auto-reconnect. Without it, broadcasts dropped
@@ -203,7 +203,7 @@ export class SyncManager {
       if (!wasConnected) {
         void this.requestIncrementalSync()
           .then(() => this.processPendingOperations())
-          .catch((e) => console.error('[VaultSync] Post-connect catch-up failed:', e));
+          .catch((e) => console.error('[CipherSync] Post-connect catch-up failed:', e));
       }
     } else if (state === 'disconnected') {
       this.onConnectionChange?.(false);
@@ -264,7 +264,7 @@ export class SyncManager {
       if (success) {
         await this.localState.setFileSeq(path, msg.seq);
       } else {
-        console.error(`[VaultSync] Remote file change failed to download: ${path}`);
+        console.error(`[CipherSync] Remote file change failed to download: ${path}`);
         this.noteFailedSeq(msg.seq);
       }
       await this.advanceLastSeq(msg.seq);
@@ -280,14 +280,14 @@ export class SyncManager {
       return;
     }
     if (SyncFilter.isConfigPath(path) && !SyncFilter.isPluginPath(path)) {
-      console.debug(`[VaultSync] Ignoring remote delete for a device-local config path: ${path}`);
+      console.debug(`[CipherSync] Ignoring remote delete for a device-local config path: ${path}`);
       await this.advanceLastSeq(msg.seq);
       return;
     }
     const knownHash = await this.localState.getFileHash(path);
     const isPlugin = SyncFilter.isPluginPath(path);
     if (!knownHash && !isPlugin) {
-      console.debug(`[VaultSync] Ignoring remote delete for never-synced path: ${path}`);
+      console.debug(`[CipherSync] Ignoring remote delete for never-synced path: ${path}`);
       await this.advanceLastSeq(msg.seq);
       return;
     }
@@ -299,7 +299,7 @@ export class SyncManager {
       // prove this device knew about the deletion → genuine recreation.
       await this.localState.setFileSeq(path, msg.seq);
     } catch (e) {
-      console.error(`[VaultSync] Failed to delete ${path}:`, e);
+      console.error(`[CipherSync] Failed to delete ${path}:`, e);
     } finally {
       this.endRemote(path);
     }
@@ -325,7 +325,7 @@ export class SyncManager {
         }
       }
     } catch (e) {
-      console.error(`[VaultSync] Edit-guard check failed for ${path}:`, e);
+      console.error(`[CipherSync] Edit-guard check failed for ${path}:`, e);
     }
     const removed = await this.fileOps.deleteIfPresent(path);
     await this.fileOps.cleanupEmptyParentFolders(path);
@@ -340,7 +340,7 @@ export class SyncManager {
     changes = changes.filter((c) => !this.remoteWrites.has(c.path));
     if (changes.length === 0) return;
 
-    console.debug(`[VaultSync] FileWatcher detected ${changes.length} external changes`);
+    console.debug(`[CipherSync] FileWatcher detected ${changes.length} external changes`);
 
     for (const change of changes) {
       switch (change.type) {
@@ -354,7 +354,7 @@ export class SyncManager {
           break;
         case 'delete':
           if (SyncFilter.isConfigPath(change.path) && !SyncFilter.isPluginPath(change.path)) {
-            console.debug(`[VaultSync] Suppressing transient delete for a device-local config path: ${change.path}`);
+            console.debug(`[CipherSync] Suppressing transient delete for a device-local config path: ${change.path}`);
             break;
           }
           this.queueFileDelete(change.path);
@@ -424,7 +424,7 @@ export class SyncManager {
   private async downloadFile(path: string, retries = this.settings.retryAttempts): Promise<boolean> {
     // Known-plaintext (undecryptable) file from a non-encrypting writer — don't re-fetch.
     if (this.undecryptable.has(path)) return true;
-    console.debug(`[VaultSync] downloadFile starting: ${path}`);
+    console.debug(`[CipherSync] downloadFile starting: ${path}`);
     for (let attempt = 1; attempt <= retries; attempt++) {
       try {
         const result = await this.apiClient.download(this.toServerPath(path));
@@ -433,7 +433,7 @@ export class SyncManager {
           // typically from a rapidly create+deleted file). Don't retry, don't log an error:
           // the matching file_deleted broadcast will remove any local copy. This is the fix
           // for the Android "Failed to download after retries" error storm.
-          console.debug(`[VaultSync] ${path} gone upstream (404) — skipping download`);
+          console.debug(`[CipherSync] ${path} gone upstream (404) — skipping download`);
           return true;
         }
 
@@ -461,7 +461,7 @@ export class SyncManager {
             // No VSE header → plaintext from a non-encrypting writer. Benign: skip once
             // (no retry, not a failure) so it doesn't spam the sync with errors.
             this.undecryptable.add(path);
-            console.debug(`[VaultSync] Skipping undecryptable (plaintext) file: ${path}`);
+            console.debug(`[CipherSync] Skipping undecryptable (plaintext) file: ${path}`);
             return true;
           }
         }
@@ -499,7 +499,7 @@ export class SyncManager {
         return true;
 
       } catch (e) {
-        console.error(`[VaultSync] Download attempt ${attempt}/${retries} failed for ${path}:`, e);
+        console.error(`[CipherSync] Download attempt ${attempt}/${retries} failed for ${path}:`, e);
         if (attempt < retries) {
           await this.sleep(1000 * attempt);
         }
@@ -517,11 +517,11 @@ export class SyncManager {
 
   /** Loud, once-per-session alarm for "server blob exists but our key can't open it". */
   private reportKeyMismatch(path: string): void {
-    console.error(`[VaultSync] DECRYPT FAILED for a real VSE blob: ${path} — wrong passphrase/salt?`);
+    console.error(`[CipherSync] DECRYPT FAILED for a real VSE blob: ${path} — wrong passphrase/salt?`);
     if (this.keyMismatchReported) return;
     this.keyMismatchReported = true;
     this.status.error('encryption: the key does not match the server data');
-    new Notice('Vault Sync: the server data cannot be decrypted. Check the passphrase and salt. These files are not synced.', 15000);
+    new Notice('Cipher Sync: the server data cannot be decrypted. Check the passphrase and salt. These files are not synced.', 15000);
   }
 
   /** Re-sync the FileWatcher baseline for a freshly-written path so it isn't re-detected. */
@@ -543,7 +543,7 @@ export class SyncManager {
       }
       await this.deleteFileCore(path);
     } catch (e) {
-      console.error(`[VaultSync] Delete failed for ${path}:`, e);
+      console.error(`[CipherSync] Delete failed for ${path}:`, e);
       await this.queuePendingOperation('delete', path);
     }
   }
@@ -568,7 +568,7 @@ export class SyncManager {
     }
 
     if (this.isSyncing) {
-      console.debug('[VaultSync] Sync already in progress, skipping');
+      console.debug('[CipherSync] Sync already in progress, skipping');
       return;
     }
 
@@ -583,7 +583,7 @@ export class SyncManager {
 
       this.status.done(summary);
     } catch (e) {
-      console.error('[VaultSync] Full sync failed:', e);
+      console.error('[CipherSync] Full sync failed:', e);
       this.status.error('sync failed');
     } finally {
       this.isSyncing = false;
@@ -610,7 +610,7 @@ export class SyncManager {
       return;
     }
     if (this.isSyncing) {
-      console.debug('[VaultSync] Sync already in progress, skipping');
+      console.debug('[CipherSync] Sync already in progress, skipping');
       return;
     }
 
@@ -628,7 +628,7 @@ export class SyncManager {
       await this.advanceLastSeq(response.currentSeq);
       this.status.done(summary);
     } catch (e) {
-      console.error('[VaultSync] Incremental sync failed:', e);
+      console.error('[CipherSync] Incremental sync failed:', e);
       this.status.error('sync failed');
     } finally {
       this.isSyncing = false;
@@ -645,7 +645,7 @@ export class SyncManager {
   private async processIncrementalSync(response: SyncResponse): Promise<string> {
     const files = response.files || [];
     const tombstoneList = response.tombstones || [];
-    console.debug(`[VaultSync] Incremental delta: ${files.length} files, ${tombstoneList.length} tombstones, currentSeq=${response.currentSeq}`);
+    console.debug(`[CipherSync] Incremental delta: ${files.length} files, ${tombstoneList.length} tombstones, currentSeq=${response.currentSeq}`);
 
     let downloaded = 0;
     let downloadFailed = 0;
@@ -703,7 +703,7 @@ export class SyncManager {
         const removed = await this.applyRemoteDelete(path);
         if (removed) deleted++;
       } catch (e) {
-        console.error(`[VaultSync] Incremental delete failed for ${path}:`, e);
+        console.error(`[CipherSync] Incremental delete failed for ${path}:`, e);
       } finally {
         this.endRemote(path);
       }
@@ -723,7 +723,7 @@ export class SyncManager {
 
     const failed = downloadFailed;
     const summary = `↓${downloaded}${downloadFailed > 0 ? '(❌' + downloadFailed + ')' : ''} ×${deleted}${offlinePushed > 0 ? ` ↑×${offlinePushed}` : ''}`;
-    console.debug(`[VaultSync] Incremental sync complete: ${summary} (currentSeq=${response.currentSeq})`);
+    console.debug(`[CipherSync] Incremental sync complete: ${summary} (currentSeq=${response.currentSeq})`);
     return failed > 0 ? `${summary} · ⚠️ ${failed} failed` : `done · ${summary}`;
   }
 
@@ -751,7 +751,7 @@ export class SyncManager {
     const allHiddenInVault = (await SyncFilter.listAllHiddenFilesInVault(this.app)).filter(p => SyncFilter.shouldSync(p));
     const localFilePaths = new Set<string>([...vaultPaths, ...obsidianPaths, ...hiddenPaths, ...allHiddenInVault]);
     if (SyncFilter.getListingErrors() > 0) {
-      console.warn(`[VaultSync] ${SyncFilter.getListingErrors()} listing(s) failed — offline-deletion scan postponed`);
+      console.warn(`[CipherSync] ${SyncFilter.getListingErrors()} listing(s) failed — offline-deletion scan postponed`);
       return 0;
     }
 
@@ -771,23 +771,23 @@ export class SyncManager {
     // SAFETY VALVE: an empty vault listing or "most known files missing" is a broken
     // mount / wrong vault / listing bug, never a real cleanup — refuse to mass-delete.
     if (candidates.length > 0 && (localFilePaths.size === 0 || candidates.length > Math.max(20, localHashes.size / 2))) {
-      console.error(`[VaultSync] Offline-deletion scan ABORTED: ${candidates.length}/${localHashes.size} known files missing (local listing: ${localFilePaths.size} files) — refusing to mass-delete`);
+      console.error(`[CipherSync] Offline-deletion scan ABORTED: ${candidates.length}/${localHashes.size} known files missing (local listing: ${localFilePaths.size} files) — refusing to mass-delete`);
       this.offlineDeletionScanDone = true;
       return 0;
     }
 
     let pushed = 0;
     for (const path of candidates) {
-      console.debug(`[VaultSync] Deleted while plugin was off — pushing deletion: ${path}`);
+      console.debug(`[CipherSync] Deleted while plugin was off — pushing deletion: ${path}`);
       try {
         await this.deleteFile(path);
         pushed++;
       } catch (e) {
-        console.error(`[VaultSync] Failed to push offline deletion: ${path}`, e);
+        console.error(`[CipherSync] Failed to push offline deletion: ${path}`, e);
       }
     }
     this.offlineDeletionScanDone = true;
-    if (pushed > 0) console.debug(`[VaultSync] Pushed ${pushed} offline deletion(s) to server`);
+    if (pushed > 0) console.debug(`[CipherSync] Pushed ${pushed} offline deletion(s) to server`);
     return pushed;
   }
 
@@ -814,7 +814,7 @@ export class SyncManager {
       const files = response.files || [];
       const tombstoneList = response.tombstones || [];
 
-      console.debug(`[VaultSync] Full sync received: ${files.length} files, ${tombstoneList.length} tombstones, currentSeq=${response.currentSeq}`);
+      console.debug(`[CipherSync] Full sync received: ${files.length} files, ${tombstoneList.length} tombstones, currentSeq=${response.currentSeq}`);
 
     // Server paths are encrypted — decrypt each to the real vault path (and skip any
     // that won't decrypt: plaintext entries from a non-encrypting writer like duq).
@@ -852,7 +852,7 @@ export class SyncManager {
     // missing entry as "user deleted it" would push bogus deletions to the server.
     const localListingIncomplete = SyncFilter.getListingErrors() > 0;
     if (localListingIncomplete) {
-      console.warn(`[VaultSync] ${SyncFilter.getListingErrors()} directory listing(s) failed — deletion inference disabled this pass`);
+      console.warn(`[CipherSync] ${SyncFilter.getListingErrors()} directory listing(s) failed — deletion inference disabled this pass`);
     }
     const localHashes = await this.localState.getAllHashes();
 
@@ -865,10 +865,10 @@ export class SyncManager {
       if (real !== null && SyncFilter.shouldSync(real)) await this.localState.setFileSeq(real, t.seq);
     }
 
-    console.debug(`[VaultSync] ========== FULL SYNC START ==========`);
-    console.debug(`[VaultSync] Server: ${serverFiles.size} files, ${tombstones.size} tombstones`);
-    console.debug(`[VaultSync] Local: ${localFilePaths.size} files (vault: ${vaultFiles.length}, obsidian: ${obsidianPaths.length}, hidden: ${hiddenPaths.length}, allHidden: ${allHiddenInVault.length})`);
-    console.debug(`[VaultSync] LocalState: ${localHashes.size} stored hashes`);
+    console.debug(`[CipherSync] ========== FULL SYNC START ==========`);
+    console.debug(`[CipherSync] Server: ${serverFiles.size} files, ${tombstones.size} tombstones`);
+    console.debug(`[CipherSync] Local: ${localFilePaths.size} files (vault: ${vaultFiles.length}, obsidian: ${obsidianPaths.length}, hidden: ${hiddenPaths.length}, allHidden: ${allHiddenInVault.length})`);
+    console.debug(`[CipherSync] LocalState: ${localHashes.size} stored hashes`);
 
     let missingCount = 0;
     const missingPaths: string[] = [];
@@ -880,9 +880,9 @@ export class SyncManager {
         }
       }
     }
-    console.debug(`[VaultSync] DEBUG: ${missingCount} files on server but not local`);
+    console.debug(`[CipherSync] DEBUG: ${missingCount} files on server but not local`);
     if (missingCount > 0) {
-      console.debug(`[VaultSync] DEBUG: Missing examples: ${missingPaths.join(', ')}`);
+      console.debug(`[CipherSync] DEBUG: Missing examples: ${missingPaths.join(', ')}`);
     }
 
     let downloaded = 0;
@@ -903,16 +903,16 @@ export class SyncManager {
         // localState lagged. That is exactly how a stale device nuked notes that still
         // existed everywhere else. Leave it: the toDownload pass below will refetch it.
         if (serverFiles.has(path)) {
-          console.debug(`[VaultSync] Local copy missing but server has it live — will download, not delete: ${path}`);
+          console.debug(`[CipherSync] Local copy missing but server has it live — will download, not delete: ${path}`);
           continue;
         }
-        console.debug(`[VaultSync] Detected local deletion: ${path}`);
+        console.debug(`[CipherSync] Detected local deletion: ${path}`);
         try {
           await this.deleteFile(path);
           await this.localState.deleteFileHash(path);
           deleted++;
         } catch (e) {
-          console.error(`[VaultSync] Failed to sync local deletion: ${path}`, e);
+          console.error(`[CipherSync] Failed to sync local deletion: ${path}`, e);
         }
       }
     }
@@ -935,13 +935,13 @@ export class SyncManager {
           await this.uploadByPath(path);
           uploaded++;
         } catch (e) {
-          console.error(`[VaultSync] Upload failed: ${path}`, e);
+          console.error(`[CipherSync] Upload failed: ${path}`, e);
           uploadFailed++;
         }
       }
     }
 
-    console.debug(`[VaultSync] Need to download ${toDownload.length} files`);
+    console.debug(`[CipherSync] Need to download ${toDownload.length} files`);
 
     if (toDownload.length > 0) {
       this.status.update(`downloading ${toDownload.length} files…`);
@@ -951,7 +951,7 @@ export class SyncManager {
       const { path } = toDownload[i];
 
       if ((i + 1) % 10 === 0 || i === toDownload.length - 1) {
-        console.debug(`[VaultSync] Downloading progress: ${i + 1}/${toDownload.length}`);
+        console.debug(`[CipherSync] Downloading progress: ${i + 1}/${toDownload.length}`);
         this.status.update(`downloading ${i + 1}/${toDownload.length}…`);
       }
 
@@ -963,7 +963,7 @@ export class SyncManager {
         } else {
           downloadFailed++;
           this.noteFailedSeq(serverFiles.get(path)?.seq);
-          console.error(`[VaultSync] Failed to download after retries: ${path}`);
+          console.error(`[CipherSync] Failed to download after retries: ${path}`);
         }
       } finally {
         this.endRemote(path);
@@ -988,7 +988,7 @@ export class SyncManager {
 
     for (const path of localFilePaths) {
       if (serverFiles.has(path)) {
-        console.debug(`[VaultSync] File exists on server, skip upload: ${path}`);
+        console.debug(`[CipherSync] File exists on server, skip upload: ${path}`);
         continue;
       }
 
@@ -997,7 +997,7 @@ export class SyncManager {
         // NOT apply (the user just re-added the file), resurrect it by uploading
         // so the server clears the tombstone and other devices get it back.
         if (!this.tombstoneApplies(path, localHashes, serverFiles)) {
-          console.debug(`[VaultSync] Newly-added file at tombstoned path, will upload (resurrect): ${path}`);
+          console.debug(`[CipherSync] Newly-added file at tombstoned path, will upload (resurrect): ${path}`);
           toUpload.push(path);
         }
         continue;
@@ -1006,15 +1006,15 @@ export class SyncManager {
       const lastKnownHash = localHashes.get(path);
 
       if (lastKnownHash) {
-        console.debug(`[VaultSync] File was synced but deleted on server (lastKnownHash=${lastKnownHash.substring(0, 8)}...), will delete locally: ${path}`);
+        console.debug(`[CipherSync] File was synced but deleted on server (lastKnownHash=${lastKnownHash.substring(0, 8)}...), will delete locally: ${path}`);
         toDeleteLocallyOld.push(path);
       } else {
-        console.debug(`[VaultSync] New local file (no lastKnownHash), will upload: ${path}`);
+        console.debug(`[CipherSync] New local file (no lastKnownHash), will upload: ${path}`);
         toUpload.push(path);
       }
     }
 
-    console.debug(`[VaultSync] SYNC PLAN: Upload=${toUpload.length}, Delete(old)=${toDeleteLocallyOld.length}, Delete(tombstone)=${tombstonedToDelete.length}`);
+    console.debug(`[CipherSync] SYNC PLAN: Upload=${toUpload.length}, Delete(old)=${toDeleteLocallyOld.length}, Delete(tombstone)=${tombstonedToDelete.length}`);
 
     if (toDeleteLocallyOld.length > 0) {
       this.status.update(`deleting ${toDeleteLocallyOld.length}…`);
@@ -1025,9 +1025,9 @@ export class SyncManager {
       try {
         // applyRemoteDelete keeps an unsynced local edit as a conflict copy.
         const removed = await this.applyRemoteDelete(path);
-        if (removed) { deleted++; console.debug(`[VaultSync] Deleted old file: ${path}`); }
+        if (removed) { deleted++; console.debug(`[CipherSync] Deleted old file: ${path}`); }
       } catch (e) {
-        console.error(`[VaultSync] Failed to delete old file: ${path}`, e);
+        console.error(`[CipherSync] Failed to delete old file: ${path}`, e);
       } finally {
         this.endRemote(path);
       }
@@ -1041,14 +1041,14 @@ export class SyncManager {
       const path = toUpload[i];
 
       if ((i + 1) % 10 === 0 || i === toUpload.length - 1) {
-        console.debug(`[VaultSync] Uploading progress: ${i + 1}/${toUpload.length}`);
+        console.debug(`[CipherSync] Uploading progress: ${i + 1}/${toUpload.length}`);
       }
 
       try {
         await this.uploadByPath(path);
         uploaded++;
       } catch (e) {
-        console.error(`[VaultSync] Upload failed: ${path}`, e);
+        console.error(`[CipherSync] Upload failed: ${path}`, e);
         uploadFailed++;
       }
 
@@ -1065,9 +1065,9 @@ export class SyncManager {
       this.beginRemote(path);
       try {
         const removed = await this.applyRemoteDelete(path);
-        if (removed) { deleted++; console.debug(`[VaultSync] Deleted tombstoned file: ${path}`); }
+        if (removed) { deleted++; console.debug(`[CipherSync] Deleted tombstoned file: ${path}`); }
       } catch (e) {
-        console.error(`[VaultSync] Failed to delete tombstoned file: ${path}`, e);
+        console.error(`[CipherSync] Failed to delete tombstoned file: ${path}`, e);
       } finally {
         this.endRemote(path);
       }
@@ -1079,7 +1079,7 @@ export class SyncManager {
         await this.uploadByPath(markerPath);
         uploaded++;
       } catch (e) {
-        console.error(`[VaultSync] Failed to upload folder marker: ${markerPath}`, e);
+        console.error(`[CipherSync] Failed to upload folder marker: ${markerPath}`, e);
       }
     }
     for (const markerPath of markers.deleted) {
@@ -1087,7 +1087,7 @@ export class SyncManager {
         await this.deleteFile(markerPath);
         deleted++;
       } catch (e) {
-        console.error(`[VaultSync] Failed to delete folder marker: ${markerPath}`, e);
+        console.error(`[CipherSync] Failed to delete folder marker: ${markerPath}`, e);
       }
     }
 
@@ -1095,15 +1095,15 @@ export class SyncManager {
 
     const failed = downloadFailed + uploadFailed;
     const summary = `Sync complete: ↓${downloaded}${downloadFailed > 0 ? '(❌' + downloadFailed + ')' : ''} ↑${uploaded}${uploadFailed > 0 ? '(❌' + uploadFailed + ')' : ''} ×${deleted}`;
-    console.debug(`[VaultSync] ========== FULL SYNC END ==========`);
-    console.debug(`[VaultSync] ${summary}`);
-    console.debug(`[VaultSync] Downloaded: ${downloaded}, Uploaded: ${uploaded}, Deleted: ${deleted}`);
-    console.debug(`[VaultSync] Failures: download=${downloadFailed}, upload=${uploadFailed}`);
+    console.debug(`[CipherSync] ========== FULL SYNC END ==========`);
+    console.debug(`[CipherSync] ${summary}`);
+    console.debug(`[CipherSync] Downloaded: ${downloaded}, Uploaded: ${uploaded}, Deleted: ${deleted}`);
+    console.debug(`[CipherSync] Failures: download=${downloadFailed}, upload=${uploadFailed}`);
 
     const toast = `↓${downloaded} ↑${uploaded} ×${deleted}` + (failed > 0 ? ` · ⚠️ ${failed} failed` : '');
     return failed > 0 ? toast : `done · ${toast}`;
     } catch (e) {
-      console.error('[VaultSync] processFullSync error:', e);
+      console.error('[CipherSync] processFullSync error:', e);
       throw e;
     }
   }
@@ -1143,10 +1143,10 @@ export class SyncManager {
         }
         await this.localState.removePendingOperation(op.id);
       } catch (e) {
-        console.error(`[VaultSync] Failed to process pending op:`, op, e);
+        console.error(`[CipherSync] Failed to process pending op:`, op, e);
         op.retries = (op.retries ?? 0) + 1;
         if (op.retries >= SyncManager.PENDING_OP_MAX_RETRIES) {
-          console.error(`[VaultSync] Dropping pending op after ${op.retries} attempts: ${op.type} ${op.path}`);
+          console.error(`[CipherSync] Dropping pending op after ${op.retries} attempts: ${op.type} ${op.path}`);
           await this.localState.removePendingOperation(op.id);
         } else {
           await this.localState.addPendingOperation(op); // upsert with the bumped retry count
@@ -1199,7 +1199,7 @@ export class SyncManager {
     const suffix = ` (conflict ${this.settings.deviceId} ${stamp})`;
     const conflictPath = dot > 0 ? `${path.slice(0, dot)}${suffix}${path.slice(dot)}` : `${path}${suffix}`;
     await this.fileOps.writeBinary(conflictPath, localContent);
-    new Notice(`Vault Sync: conflict on ${path.split('/').pop()} — kept your copy`);
+    new Notice(`Cipher Sync: conflict on ${path.split('/').pop()} — kept your copy`);
   }
 
   private async uploadByPath(path: string): Promise<void> {
@@ -1211,7 +1211,7 @@ export class SyncManager {
       }
       await this.uploadByPathCore(path);
     } catch (e) {
-      console.error(`[VaultSync] uploadByPath failed for ${path}:`, e);
+      console.error(`[CipherSync] uploadByPath failed for ${path}:`, e);
       await this.queuePendingOperation('upload', path);
     }
   }
@@ -1269,21 +1269,21 @@ export class SyncManager {
     // Server deleted this path elsewhere (live tombstone) — honor the deletion locally
     // instead of resurrecting it. This stops the "deleted folders keep coming back" loop.
     if (deleted) {
-      console.warn(`[VaultSync] ${path} was deleted on server — removing local copy (no resurrection)`);
+      console.warn(`[CipherSync] ${path} was deleted on server — removing local copy (no resurrection)`);
       this.beginRemote(path);
       try {
         // The rejected local content is preserved below in the caller-independent way:
         // applyRemoteDelete's edit-guard sees the unsynced content and keeps a copy.
         await this.applyRemoteDelete(path);
       } catch (e) {
-        console.error(`[VaultSync] Failed to honor remote deletion of ${path}:`, e);
+        console.error(`[CipherSync] Failed to honor remote deletion of ${path}:`, e);
       } finally {
         this.endRemote(path);
       }
       return;
     }
 
-    console.warn(`[VaultSync] Upload conflict for ${path} — adopting server version, preserving local copy`);
+    console.warn(`[CipherSync] Upload conflict for ${path} — adopting server version, preserving local copy`);
 
     this.beginRemote(path);
     try {
@@ -1302,7 +1302,7 @@ export class SyncManager {
       const suffix = ` (conflict ${this.settings.deviceId} ${stamp})`;
       const conflictPath = dot > 0 ? `${path.slice(0, dot)}${suffix}${path.slice(dot)}` : `${path}${suffix}`;
       await this.fileOps.writeBinary(conflictPath, localContent);
-      new Notice(`Vault Sync: conflict on ${path.split('/').pop()} — took server version, saved your copy`);
+      new Notice(`Cipher Sync: conflict on ${path.split('/').pop()} — took server version, saved your copy`);
     }
   }
 

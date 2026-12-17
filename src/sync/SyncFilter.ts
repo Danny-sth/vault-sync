@@ -1,7 +1,7 @@
 import { App } from 'obsidian';
 
 /**
- * Centralized filtering logic for vault-sync.
+ * Centralized filtering logic for the plugin.
  * Determines which files should be synced and which should be skipped.
  */
 export class SyncFilter {
@@ -37,7 +37,7 @@ export class SyncFilter {
     'icons/',
     'file-recovery/',
     'cache',
-    'plugins/vault-sync/',
+    'plugins/cipher-sync/',
   ];
 
   /**

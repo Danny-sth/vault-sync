@@ -1,6 +1,5 @@
 import { PendingOperation } from '../types';
 
-const DB_NAME = 'vault-sync';
 const DB_VERSION = 2;
 
 const STORE_STATE = 'state';
@@ -22,9 +21,15 @@ const STORE_SEQS = 'seqs';
 export class LocalState {
   private db: IDBDatabase | null = null;
 
+  /**
+   * @param vaultName - IndexedDB is shared by every vault opened in the app, so each
+   *   vault keeps its state in a database of its own.
+   */
+  constructor(private readonly vaultName: string) {}
+
   async init(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      const request = indexedDB.open(`cipher-sync/${this.vaultName}`, DB_VERSION);
 
       request.onerror = () => reject(request.error ?? new Error('IndexedDB request failed'));
 

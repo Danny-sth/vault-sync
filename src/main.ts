@@ -1,8 +1,8 @@
 import { Notice, Plugin, TFile } from 'obsidian';
 import { SyncManager } from './sync/SyncManager';
-import { VaultSyncSettings, DEFAULT_SETTINGS } from './types';
+import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
 import { resolveSettings } from './settings';
-import { VaultSyncSettingTab } from './settingsTab';
+import { CipherSyncSettingTab } from './settingsTab';
 
 /** Delay before the first connection attempt, so Obsidian finishes loading the vault first. */
 const AUTO_CONNECT_DELAY_MS = 2000;
@@ -11,14 +11,14 @@ const VISIBILITY_RECONNECT_DELAY_MS = 500;
 /** How often a dropped connection is retried while auto connect is on. */
 const RECONNECT_CHECK_INTERVAL_MS = 30000;
 
-export default class VaultSyncPlugin extends Plugin {
-  settings: VaultSyncSettings = DEFAULT_SETTINGS;
+export default class CipherSyncPlugin extends Plugin {
+  settings: CipherSyncSettings = DEFAULT_SETTINGS;
   syncManager: SyncManager | null = null;
   private statusBarItem: HTMLElement | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
-    this.addSettingTab(new VaultSyncSettingTab(this.app, this));
+    this.addSettingTab(new CipherSyncSettingTab(this.app, this));
 
     this.statusBarItem = this.addStatusBarItem();
     this.updateStatusBar(false);
@@ -98,38 +98,38 @@ export default class VaultSyncPlugin extends Plugin {
 
   async connect(): Promise<void> {
     if (!this.settings.token) {
-      new Notice('Vault Sync: set the server token in the plugin settings.');
+      new Notice('Cipher Sync: set the server token in the plugin settings.');
       return;
     }
 
     try {
       await this.syncManager?.connect();
     } catch (error) {
-      console.error('[VaultSync] Connection failed:', error);
-      new Notice('Vault Sync: connection failed. See the developer console for details.');
+      console.error('[CipherSync] Connection failed:', error);
+      new Notice('Cipher Sync: connection failed. See the developer console for details.');
     }
   }
 
   disconnect(): void {
     this.syncManager?.disconnect();
     this.updateStatusBar(false);
-    new Notice('Vault Sync: disconnected.');
+    new Notice('Cipher Sync: disconnected.');
   }
 
   private updateStatusBar(connected: boolean): void {
     if (!this.statusBarItem) return;
     this.statusBarItem.setText(connected ? '🟢 Sync' : '🔴 Sync');
-    this.statusBarItem.setAttribute('aria-label', connected ? 'Vault Sync: connected' : 'Vault Sync: disconnected');
+    this.statusBarItem.setAttribute('aria-label', connected ? 'Cipher Sync: connected' : 'Cipher Sync: disconnected');
   }
 
   async loadSettings(): Promise<void> {
-    const stored = (await this.loadData()) as Partial<VaultSyncSettings> | null;
+    const stored = (await this.loadData()) as Partial<CipherSyncSettings> | null;
     const { settings, save } = resolveSettings(stored);
     this.settings = settings;
     if (save) {
       await this.saveSettings();
       if (stored?.deviceId) {
-        new Notice(`Vault Sync: device ID "${stored.deviceId}" was replaced with ${settings.deviceId}.`);
+        new Notice(`Cipher Sync: device ID "${stored.deviceId}" was replaced with ${settings.deviceId}.`);
       }
     }
   }

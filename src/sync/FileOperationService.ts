@@ -1,7 +1,7 @@
 import { App, TFile, TFolder } from 'obsidian';
 
 /**
- * Service for file system operations in vault-sync.
+ * Service for file system operations in the plugin.
  * Handles reading, writing, and cleanup of files and folders.
  * Abstracts differences between vault-indexed files and .obsidian/* paths.
  */

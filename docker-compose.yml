@@ -1,21 +1,19 @@
-version: '3.8'
-
 services:
-  vault-sync:
+  server:
     build: ./server
-    container_name: vault-sync
     ports:
-      - "8443:8443"
+      - "127.0.0.1:8443:8443"
     volumes:
-      - ./data:/data
+      - vault-data:/data
     environment:
-      - VAULT_SYNC_TOKEN=${VAULT_SYNC_TOKEN}
-      - VAULT_SYNC_MCP_TOKEN=${VAULT_SYNC_MCP_TOKEN}
-      - VAULT_SYNC_STORAGE_PATH=/data
-      - SERVER_SSL_ENABLED=false
+      VAULT_SYNC_TOKEN: ${VAULT_SYNC_TOKEN:?set VAULT_SYNC_TOKEN in .env}
+      VAULT_SYNC_MCP_TOKEN: ${VAULT_SYNC_MCP_TOKEN:?set VAULT_SYNC_MCP_TOKEN in .env}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:8443/actuator/health"]
       interval: 30s
       timeout: 10s
       retries: 3
+
+volumes:
+  vault-data:

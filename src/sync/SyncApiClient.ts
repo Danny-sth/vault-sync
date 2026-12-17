@@ -1,5 +1,5 @@
 import { requestUrl } from 'obsidian';
-import { VaultSyncSettings } from '../types';
+import { CipherSyncSettings } from '../types';
 
 /**
  * Thrown when the server rejects an upload (HTTP 409) because this device was
@@ -21,11 +21,11 @@ export class ConflictError extends Error {
 }
 
 /**
- * HTTP client for vault-sync server API.
+ * HTTP client for sync server API.
  * Consolidates all REST API calls (upload, download, delete).
  */
 export class SyncApiClient {
-  constructor(private settings: VaultSyncSettings) {}
+  constructor(private settings: CipherSyncSettings) {}
 
   /**
    * Convert WebSocket URL to HTTP base URL.

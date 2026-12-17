@@ -59,7 +59,7 @@ export interface PendingOperation {
   retries: number;
 }
 
-export interface VaultSyncSettings {
+export interface CipherSyncSettings {
   serverUrl: string;
   token: string;
   deviceId: string;
@@ -82,7 +82,7 @@ export interface VaultSyncSettings {
   encryptionSaltB64: string;
 }
 
-export const DEFAULT_SETTINGS: VaultSyncSettings = {
+export const DEFAULT_SETTINGS: CipherSyncSettings = {
   serverUrl: '',
   token: '',
   deviceId: '',

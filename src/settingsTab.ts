@@ -1,10 +1,10 @@
 import { App, Modal, Notice, PluginSettingTab, Setting } from 'obsidian';
-import type VaultSyncPlugin from './main';
+import type CipherSyncPlugin from './main';
 
 const SALT_BYTES = 16;
 
-export class VaultSyncSettingTab extends PluginSettingTab {
-  constructor(app: App, private readonly plugin: VaultSyncPlugin) {
+export class CipherSyncSettingTab extends PluginSettingTab {
+  constructor(app: App, private readonly plugin: CipherSyncPlugin) {
     super(app, plugin);
   }
 
@@ -178,7 +178,7 @@ export class VaultSyncSettingTab extends PluginSettingTab {
     this.plugin.settings.encryptionSaltB64 = btoa(String.fromCharCode(...salt));
     await this.plugin.saveSettings();
     this.display();
-    new Notice('Vault Sync: new salt generated. Copy it to your other devices.');
+    new Notice('Cipher Sync: new salt generated. Copy it to your other devices.');
   }
 }
 

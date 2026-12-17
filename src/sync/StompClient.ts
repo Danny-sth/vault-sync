@@ -112,7 +112,7 @@ export class StompClient {
         },
 
         onStompError: (frame) => {
-          console.error('[VaultSync] STOMP error:', frame.headers['message']);
+          console.error('[CipherSync] STOMP error:', frame.headers['message']);
           this.connectionHandler?.('error');
           if (!settled) {
             settled = true;
@@ -122,7 +122,7 @@ export class StompClient {
         },
 
         onWebSocketError: (event) => {
-          console.error('[VaultSync] WebSocket error:', event);
+          console.error('[CipherSync] WebSocket error:', event);
           this.connectionHandler?.('error');
         },
 
@@ -152,28 +152,28 @@ export class StompClient {
 
         this.messageHandler?.(data);
       } catch (e) {
-        console.error('[VaultSync] Failed to parse message:', e);
+        console.error('[CipherSync] Failed to parse message:', e);
       }
     });
     this.subscriptions.push(broadcastSub);
 
     const syncSub = this.client.subscribe('/user/queue/sync', (message: IMessage) => {
-      console.debug('[VaultSync] Received sync response message');
+      console.debug('[CipherSync] Received sync response message');
       try {
         const data = JSON.parse(message.body) as SyncResponse;
-        console.debug(`[VaultSync] Parsed: ${data.files?.length || 0} files, seq=${data.currentSeq}, requestId=${data.requestId}`);
+        console.debug(`[CipherSync] Parsed: ${data.files?.length || 0} files, seq=${data.currentSeq}, requestId=${data.requestId}`);
 
         if (data.requestId && this.pendingRequests.has(data.requestId)) {
           const pending = this.pendingRequests.get(data.requestId)!;
           window.clearTimeout(pending.timeout);
           this.pendingRequests.delete(data.requestId);
           pending.resolve(data);
-          console.debug(`[VaultSync] Resolved request ${data.requestId}`);
+          console.debug(`[CipherSync] Resolved request ${data.requestId}`);
         } else {
-          console.warn('[VaultSync] Received response with unknown requestId:', data.requestId);
+          console.warn('[CipherSync] Received response with unknown requestId:', data.requestId);
         }
       } catch (e) {
-        console.error('[VaultSync] Failed to parse sync response:', e);
+        console.error('[CipherSync] Failed to parse sync response:', e);
       }
     });
     this.subscriptions.push(syncSub);
@@ -184,7 +184,7 @@ export class StompClient {
     for (const [requestId, pending] of this.pendingRequests) {
       window.clearTimeout(pending.timeout);
       pending.reject(new Error('Disconnected'));
-      console.debug(`[VaultSync] Cancelled pending request ${requestId} due to disconnect`);
+      console.debug(`[CipherSync] Cancelled pending request ${requestId} due to disconnect`);
     }
     this.pendingRequests.clear();
 
@@ -238,7 +238,7 @@ export class StompClient {
         }),
       });
 
-      console.debug(`[VaultSync] Sent sync request ${requestId} (lastSeq=${lastSeq})`);
+      console.debug(`[CipherSync] Sent sync request ${requestId} (lastSeq=${lastSeq})`);
     });
   }
 }

@@ -1,4 +1,4 @@
-import { VaultSyncSettings, DEFAULT_SETTINGS } from './types';
+import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -12,7 +12,7 @@ export function isUuid(value: string): boolean {
  * caller to persist it at once so the ID stays stable across restarts (the client uses it
  * to drop the echo of its own changes).
  */
-export function resolveSettings(stored: Partial<VaultSyncSettings> | null): { settings: VaultSyncSettings; save: boolean } {
+export function resolveSettings(stored: Partial<CipherSyncSettings> | null): { settings: CipherSyncSettings; save: boolean } {
   const settings = Object.assign({}, DEFAULT_SETTINGS, stored);
   if (isUuid(settings.deviceId)) return { settings, save: false };
   return { settings: { ...settings, deviceId: crypto.randomUUID() }, save: true };

@@ -13,7 +13,7 @@ export interface ServerFileInfo {
 }
 
 /**
- * Conflict resolution logic for vault-sync.
+ * Conflict resolution logic for the plugin.
  *
  * Conflict resolution is hash-based, not mtime-based. We compare three hashes:
  *   - localCurrentHash: hash of the file currently on disk

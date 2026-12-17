@@ -1,6 +1,6 @@
 import { SyncManager } from '../../src/sync/SyncManager';
 import { ConflictError } from '../../src/sync/SyncApiClient';
-import { PendingOperation, ServerMessage, SyncResponse, VaultSyncSettings, DEFAULT_SETTINGS } from '../../src/types';
+import { PendingOperation, ServerMessage, SyncResponse, CipherSyncSettings, DEFAULT_SETTINGS } from '../../src/types';
 import { FakeApp, FakeFsStore, makeFsStore, toArrayBuffer } from './FakeApp';
 import { InMemoryServer } from './InMemoryServer';
 
@@ -97,7 +97,7 @@ export class TestDevice {
   readonly app: FakeApp;
   sm!: SyncManager;
   stomp!: FakeStompClient;
-  private readonly settings: VaultSyncSettings;
+  private readonly settings: CipherSyncSettings;
 
   constructor(
     readonly server: InMemoryServer,

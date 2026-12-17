@@ -1,23 +1,18 @@
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /src
+COPY pom.xml .
+RUN mvn --batch-mode dependency:go-offline
+COPY src src
+RUN mvn --batch-mode --offline -DskipTests package
+
 FROM eclipse-temurin:21-jre-alpine
-
 WORKDIR /app
-
-# Create non-root user
 RUN addgroup -g 1000 vaultsync && \
-    adduser -u 1000 -G vaultsync -s /bin/sh -D vaultsync
-
-# Copy JAR file
-COPY target/*.jar app.jar
-
-# Create data directory
-RUN mkdir -p /data && chown -R vaultsync:vaultsync /data
-
+    adduser -u 1000 -G vaultsync -s /bin/sh -D vaultsync && \
+    mkdir -p /data && chown -R vaultsync:vaultsync /data
+COPY --from=build /src/target/*.jar app.jar
 USER vaultsync
-
 EXPOSE 8443
-
-ENV VAULT_SYNC_STORAGE_PATH=/data
-ENV VAULT_SYNC_TOKEN=""
 ENV SPRING_PROFILES_ACTIVE=docker
-
+VOLUME /data
 ENTRYPOINT ["java", "-jar", "app.jar"]

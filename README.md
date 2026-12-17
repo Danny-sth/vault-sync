@@ -1,174 +1,152 @@
-# Vault Sync
+# Cipher Sync
 
-Real-time Obsidian vault synchronization across devices via WebSocket/STOMP, with MCP (Model Context Protocol) integration for AI assistants.
+[![CI](https://github.com/Danny-sth/vault-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/Danny-sth/vault-sync/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Danny-sth/vault-sync)](https://github.com/Danny-sth/vault-sync/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Real-time sync for [Obsidian](https://obsidian.md) through a server you run yourself, with
+end-to-end encryption of both file content **and file names**.
+
+Edit a note on your laptop and it is on your phone a moment later. The server in the middle
+only ever stores ciphertext: it cannot read your notes, and it cannot even see what they are
+called.
 
 ## Features
 
-- Real-time bidirectional sync across all connected devices
-- Offline support with pending operation queue
-- Hash-based conflict resolution with mtime fallback
-- Plugin config sync (`.obsidian/plugins/*`)
-- Tombstone-based deletion propagation
-- **MCP Server**: Read-only access to vault notes for AI assistants (Claude, etc.)
+- **Real-time, both ways.** Changes travel over a WebSocket as you make them, on desktop and mobile.
+- **End-to-end encrypted.** AES-256-GCM on the device, before upload. Content, file names and folder names.
+- **Zero-knowledge server.** The key is derived on your devices and never sent anywhere.
+- **Works offline.** Edits and deletions made offline are queued and pushed when the connection returns.
+- **No silent overwrites.** When two devices change the same file, the losing version is kept as a `(conflict …)` copy.
+- **Safe deletions.** A file is removed only when the server recorded its deletion. A file that is merely missing is never treated as deleted.
+- **Syncs settings too.** Themes, snippets, hotkeys and other plugins follow you between devices. Workspace layout stays per device.
+- **Self-hosted.** One small Java service and a folder on your own machine. No third-party cloud, no subscription.
 
-## Architecture
+## What you need to know before installing
 
-- **Plugin**: Obsidian plugin (TypeScript)
-- **Server**: Java/Spring Boot application with H2 embedded database
+Obsidian asks plugin authors to be explicit about the following.
 
-## Quick Start
+- **Network use.** The plugin talks to exactly one server: the address you enter in its
+  settings. It uploads and downloads your vault files there over HTTPS and keeps a WebSocket
+  open for change notifications. It contacts nothing else, and it has no telemetry.
+- **A server is required.** The plugin does nothing until you run the sync server from this
+  repository and point the plugin at it. There is no hosted service and no account: access is
+  a token that you generate yourself.
+- **What leaves your device.** With encryption on, only ciphertext. With encryption off, your
+  files are sent to your server as they are, so turn it on unless you fully trust the machine.
+- **Price.** Free and open source under the MIT license.
 
-### 1. Deploy Server
+## Getting started
+
+### 1. Run the server
+
+You need a machine that your devices can reach, with Docker installed.
 
 ```bash
-# Clone repository
 git clone https://github.com/Danny-sth/vault-sync.git
 cd vault-sync
-
-# Create .env file
 cp .env.example .env
-# Edit .env and set tokens (use: openssl rand -hex 32)
-
-# Build and start
-cd server
-mvn clean package -DskipTests
-cd ..
-docker-compose up -d
 ```
 
-Server will be available at `ws://your-server:8443/ws`
+Put two random tokens into `.env` (`openssl rand -hex 32` generates one), then start the server:
 
-### 2. Install Plugin
+```bash
+docker compose up -d
+```
 
-1. Copy `plugin/` folder to your vault's `.obsidian/plugins/vault-sync/`
-2. Enable "Vault Sync" in Obsidian Settings > Community plugins
-3. Configure:
-   - **Server URL**: `wss://your-server:8443/ws` (or `ws://` without SSL)
-   - **Token**: Same token as in `.env`
+The server listens on `127.0.0.1:8443` in plain HTTP. Put it behind a reverse proxy that
+terminates TLS (Caddy, nginx, Traefik) and forwards WebSocket connections, so that your
+token never crosses the network unencrypted.
+
+### 2. Install the plugin
+
+In Obsidian open **Settings → Community plugins → Browse**, search for **Cipher Sync**,
+install it and enable it.
 
 ### 3. Connect
 
-Plugin will auto-connect on Obsidian startup. First sync downloads all files from server.
+Open the plugin settings and fill in:
 
-## Configuration
+| Setting | Value |
+|---|---|
+| Server URL | `wss://your-domain/ws` |
+| Server token | `VAULT_SYNC_TOKEN` from the server's `.env` |
 
-### Server Environment Variables
+Run the **Connect** command. The status bar shows 🟢 when the device is connected.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `VAULT_SYNC_TOKEN` | (required) | Authentication token for sync |
-| `VAULT_SYNC_MCP_TOKEN` | (required) | Authentication token for MCP endpoint |
-| `VAULT_SYNC_STORAGE_PATH` | `/data/files` | File storage path |
-| `SERVER_SSL_ENABLED` | `false` | Enable HTTPS/WSS |
-| `TOMBSTONE_TTL_DAYS` | `14` | Days to keep deletion records |
+### 4. Turn on encryption
 
-### Plugin Settings
+On the first device:
 
-| Setting | Default | Description |
-|---------|---------|-------------|
-| Server URL | (required) | WebSocket server URL |
-| Token | (required) | Same as server token |
-| Auto Connect | `true` | Connect on Obsidian start |
-| Sync on Start | `true` | Full sync on connect |
-| Debounce (ms) | `500` | Delay before syncing changes |
+1. Enable **Encrypt the vault**.
+2. Enter a strong **Passphrase**.
+3. Press **Generate** next to **Salt**.
+4. Reconnect.
 
-## MCP Server
+On every other device enter the **same passphrase and the same salt**, then connect. Keep both
+somewhere safe: without them the data on the server cannot be decrypted by anyone, including you.
 
-The server includes a read-only MCP endpoint for AI assistants like Claude.
+Turn encryption on before the first sync. Changing the passphrase or salt later means
+re-encrypting the whole vault on a stopped server.
 
-### MCP Tools
+## How the encryption works
 
-| Tool | Description |
-|------|-------------|
-| `list_notes` | List all markdown notes in the vault |
-| `read_note` | Read content of a specific note |
-| `search_notes` | Full-text search across all notes |
+| | |
+|---|---|
+| Key | PBKDF2-HMAC-SHA256, 600 000 iterations, from your passphrase and a per-vault salt |
+| Content | AES-256-GCM. The file path is bound to the ciphertext as associated data |
+| Names | Every path component is encrypted separately and encoded to a file-system-safe name |
+| Where | On the device, with [noble](https://paulmillr.com/noble/) cryptography. The server has no key |
 
-### Connecting Claude to MCP
+One trade-off is deliberate. Encryption is *convergent*: the same content at the same path
+always produces the same ciphertext. The protocol relies on this to detect unchanged files
+and resolve conflicts without the server reading anything. The cost is that the server can
+tell *whether* a file changed and how large it is. It cannot tell what the file contains or
+what it is called. The full design is in [docs/encryption-design.md](docs/encryption-design.md).
 
-Configure Claude with the following MCP server settings:
+A wrong passphrase cannot damage your vault: if most of the server's data fails to decrypt,
+the plugin stops the sync instead of treating the vault as empty.
 
-- **URL**: `https://your-server:8443/mcp`
-- **Transport**: Streamable HTTP / SSE
-- **Authentication**: Bearer token (`VAULT_SYNC_MCP_TOKEN`)
+## What is synced
+
+Everything in the vault, including the configuration folder, except:
+
+- the workspace layout (`workspace.json`, `workspace-mobile.json`) and local caches;
+- this plugin's own folder. The plugin never updates itself, and its settings hold your token and passphrase;
+- the trash (`.trash`), `.git`, `node_modules` and temporary files.
+
+## Bonus: your vault as an MCP server
+
+The server also exposes the encrypted vault over the
+[Model Context Protocol](https://modelcontextprotocol.io), behind its own token. The bridge in
+[`local-mcp/`](local-mcp) runs on your computer, holds the key, and gives an AI assistant
+tools to read, search, write and edit notes. Decryption happens on your machine. The server
+still sees only ciphertext.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `src/`, `manifest.json` | The Obsidian plugin (TypeScript) |
+| `test/` | Protocol test bench: real sync classes against an in-memory server |
+| `server/` | The sync server (Java 21, Spring Boot, embedded H2) |
+| `local-mcp/` | MCP bridge that decrypts on your computer |
+| `deploy/` | Scripts for running the server as a systemd service |
 
 ## Development
 
-### Build Plugin
-
 ```bash
-cd plugin
 npm install
+npm run dev     # rebuild main.js on change
+npm run lint    # the same rules the Obsidian directory checks
+npm test
 npm run build
 ```
 
-### Build Server
+Copy `main.js` and `manifest.json` into `<vault>/.obsidian/plugins/cipher-sync/` to try a build.
 
-```bash
-cd server
-mvn clean package
-```
-
-### Run Server Locally
-
-```bash
-cd server
-VAULT_SYNC_TOKEN=dev-token VAULT_SYNC_MCP_TOKEN=mcp-token mvn spring-boot:run
-```
-
-## Manual Server Setup (without Docker)
-
-```bash
-cd server
-./mvnw clean package -DskipTests
-scp target/vault-sync-*.jar root@your-server:/opt/vault-sync/
-```
-
-**systemd service:**
-```ini
-[Unit]
-Description=Vault Sync Server
-After=network.target
-
-[Service]
-Environment=VAULT_SYNC_TOKEN=your-secret-token
-Environment=VAULT_SYNC_MCP_TOKEN=your-mcp-token
-Environment=VAULT_SYNC_STORAGE=/opt/vault-sync/files
-ExecStart=/usr/bin/java -jar /opt/vault-sync/vault-sync.jar
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
-
-## Conflict Resolution
-
-1. **Hash match**: No action (already synced)
-2. **Only server changed**: Download
-3. **Only local changed**: Upload
-4. **Both changed**:
-   - Plugin configs (`.obsidian/plugins/*`): Newest wins (mtime)
-   - Other `.obsidian/*`: Local wins
-   - Vault files: Newest wins (mtime)
-
-### Upload-time concurrency (server, `POST /api/upload-finalize`)
-
-An upload is accepted only if the server's current version is the one the device last saw
-(`X-Base-Hash`) or already equals the uploaded content. An **empty base** is not a free pass:
-it means "the device never saw this path" (e.g. a Daily note created offline from a template).
-If the path already exists on the server with different content the upload gets HTTP 409, the
-plugin adopts the server version and keeps its own as a `(conflict …)` copy. This covers every
-upload route — file watcher, pending-operations queue, catch-up — so a stale or late device can
-never overwrite a newer server version (incident 2026-10-23: phone overwrote Duq's Daily notes).
-
-## Security
-
-- Token-based authentication (constant-time comparison)
-- All API endpoints require valid token
-- WebSocket connections authenticated on CONNECT frame
-- MCP endpoint uses separate token from sync
-- Path traversal protection on all file operations
+The server builds with `mvn verify` in `server/`.
 
 ## License
 
-MIT
+[MIT](LICENSE)
