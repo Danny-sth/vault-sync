@@ -12,10 +12,6 @@ export default defineConfig([
         },
       },
     },
-    rules: {
-      // The declarative settings API needs Obsidian 1.13; the plugin supports older versions.
-      "obsidianmd/settings-tab/prefer-setting-definitions": "off",
-    },
   },
   {
     // The protocol harness pokes at private fields of the real sync classes.

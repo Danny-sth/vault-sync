@@ -1,144 +1,145 @@
-import { App, Modal, Notice, PluginSettingTab, Setting } from 'obsidian';
+import { App, Modal, Notice, PluginSettingTab, Setting, SettingDefinitionItem } from 'obsidian';
 import type CipherSyncPlugin from './main';
+import { CipherSyncSettings, DEFAULT_SETTINGS } from './types';
 
 const SALT_BYTES = 16;
+
+type SettingKey = keyof CipherSyncSettings;
+
+/** Settings whose surrounding whitespace is never meaningful (pasted addresses, tokens, IDs). */
+const TRIMMED_KEYS: ReadonlySet<string> = new Set<SettingKey>(['serverUrl', 'deviceId']);
 
 export class CipherSyncSettingTab extends PluginSettingTab {
   constructor(app: App, private readonly plugin: CipherSyncPlugin) {
     super(app, plugin);
   }
 
-  display(): void {
-    const { containerEl } = this;
+  getSettingDefinitions(): SettingDefinitionItem<SettingKey>[] {
+    return [
+      {
+        name: 'Server URL',
+        desc: 'WebSocket address of your sync server.',
+        aliases: ['address', 'host', 'websocket'],
+        control: { type: 'text', key: 'serverUrl', placeholder: 'wss://sync.example.com/ws' },
+      },
+      {
+        name: 'Server token',
+        desc: 'Access token configured on your sync server.',
+        aliases: ['password', 'auth'],
+        render: (setting) => this.renderSecret(setting, 'token', true),
+      },
+      {
+        name: 'Device ID',
+        desc: 'Unique identifier of this device. Any value that is not a UUID is replaced with a new UUID on the next start.',
+        control: { type: 'text', key: 'deviceId' },
+      },
+      {
+        name: 'Device name',
+        desc: 'Human-readable name of this device.',
+        control: { type: 'text', key: 'deviceName', placeholder: 'My laptop' },
+      },
+      {
+        name: 'Connect on startup',
+        desc: 'Connect to the server when the app starts and reconnect when the connection drops.',
+        control: { type: 'toggle', key: 'autoConnect' },
+      },
+      {
+        name: 'Sync on connect',
+        desc: 'Catch up with the server every time the connection is established.',
+        control: { type: 'toggle', key: 'syncOnStart' },
+      },
+      {
+        name: 'Upload delay',
+        desc: 'Milliseconds to wait after the last edit before a file is uploaded.',
+        aliases: ['debounce'],
+        control: {
+          type: 'number',
+          key: 'debounceMs',
+          min: 0,
+          step: 100,
+          defaultValue: DEFAULT_SETTINGS.debounceMs,
+          validate: (value) => (Number.isFinite(value) && value >= 0 ? undefined : 'Enter zero or a positive number.'),
+        },
+      },
+      {
+        type: 'group',
+        heading: 'End-to-end encryption',
+        items: [
+          {
+            name: 'Encrypt the vault',
+            desc: 'Encrypt file names and content on this device before upload. The server stores only ciphertext. Reconnect after changing.',
+            aliases: ['e2ee', 'encryption'],
+            control: { type: 'toggle', key: 'encryptionEnabled' },
+          },
+          {
+            name: 'Passphrase',
+            desc: 'Secret the vault key is derived from. Must be identical on every device. It never leaves the device.',
+            aliases: ['password', 'key'],
+            render: (setting) => this.renderSecret(setting, 'encryptionPassphrase', false),
+          },
+          {
+            name: 'Salt',
+            desc: 'Per-vault salt in Base64. Generate it once, then copy the same value to every device.',
+            render: (setting) => this.renderSalt(setting),
+          },
+        ],
+      },
+      {
+        type: 'group',
+        heading: 'Actions',
+        items: [
+          {
+            name: 'Connection',
+            desc: 'Connect to or disconnect from the sync server.',
+            render: (setting) => {
+              setting
+                .addButton((button) => button.setButtonText('Connect').onClick(() => void this.plugin.connect()))
+                .addButton((button) => button.setButtonText('Disconnect').onClick(() => this.plugin.disconnect()));
+            },
+          },
+          {
+            name: 'Full sync',
+            desc: 'Compare every file with the server instead of applying only recent changes.',
+            render: (setting) => {
+              setting.addButton((button) =>
+                button.setButtonText('Sync now').onClick(() => void this.plugin.syncManager?.requestFullSync())
+              );
+            },
+          },
+        ],
+      },
+    ];
+  }
+
+  getControlValue(key: string): unknown {
+    return (this.plugin.settings as unknown as Record<string, unknown>)[key];
+  }
+
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    const stored = typeof value === 'string' && TRIMMED_KEYS.has(key) ? value.trim() : value;
+    (this.plugin.settings as unknown as Record<string, unknown>)[key] = stored;
+    await this.plugin.saveSettings();
+  }
+
+  /** A masked text field: the declarative text control has no password mode. */
+  private renderSecret(setting: Setting, key: 'token' | 'encryptionPassphrase', trim: boolean): void {
+    setting.addText((text) => {
+      text.inputEl.type = 'password';
+      text.setValue(this.plugin.settings[key]).onChange(async (value) => {
+        this.plugin.settings[key] = trim ? value.trim() : value;
+        await this.plugin.saveSettings();
+      });
+    });
+  }
+
+  private renderSalt(setting: Setting): void {
     const { settings } = this.plugin;
-    containerEl.empty();
-
-    new Setting(containerEl)
-      .setName('Server URL')
-      .setDesc('WebSocket address of your sync server.')
+    setting
       .addText((text) =>
-        text
-          .setPlaceholder('wss://sync.example.com/ws')
-          .setValue(settings.serverUrl)
-          .onChange(async (value) => {
-            settings.serverUrl = value.trim();
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName('Server token')
-      .setDesc('Access token configured on your sync server.')
-      .addText((text) => {
-        text.inputEl.type = 'password';
-        text
-          .setValue(settings.token)
-          .onChange(async (value) => {
-            settings.token = value.trim();
-            await this.plugin.saveSettings();
-          });
-      });
-
-    new Setting(containerEl)
-      .setName('Device ID')
-      .setDesc('Unique identifier of this device. Any value that is not a UUID is replaced with a new UUID on the next start.')
-      .addText((text) =>
-        text
-          .setValue(settings.deviceId)
-          .onChange(async (value) => {
-            settings.deviceId = value.trim();
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName('Device name')
-      .setDesc('Human-readable name of this device.')
-      .addText((text) =>
-        text
-          .setPlaceholder('My laptop')
-          .setValue(settings.deviceName)
-          .onChange(async (value) => {
-            settings.deviceName = value;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName('Connect on startup')
-      .setDesc('Connect to the server when the app starts and reconnect when the connection drops.')
-      .addToggle((toggle) =>
-        toggle
-          .setValue(settings.autoConnect)
-          .onChange(async (value) => {
-            settings.autoConnect = value;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName('Sync on connect')
-      .setDesc('Catch up with the server every time the connection is established.')
-      .addToggle((toggle) =>
-        toggle
-          .setValue(settings.syncOnStart)
-          .onChange(async (value) => {
-            settings.syncOnStart = value;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName('Upload delay')
-      .setDesc('Milliseconds to wait after the last edit before a file is uploaded.')
-      .addText((text) =>
-        text
-          .setValue(String(settings.debounceMs))
-          .onChange(async (value) => {
-            const delay = Number.parseInt(value, 10);
-            if (Number.isNaN(delay) || delay < 0) return;
-            settings.debounceMs = delay;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl).setName('End-to-end encryption').setHeading();
-
-    new Setting(containerEl)
-      .setName('Encrypt the vault')
-      .setDesc('Encrypt file names and content on this device before upload. The server stores only ciphertext. Reconnect after changing.')
-      .addToggle((toggle) =>
-        toggle
-          .setValue(settings.encryptionEnabled)
-          .onChange(async (value) => {
-            settings.encryptionEnabled = value;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName('Passphrase')
-      .setDesc('Secret the vault key is derived from. Must be identical on every device. It never leaves the device.')
-      .addText((text) => {
-        text.inputEl.type = 'password';
-        text
-          .setValue(settings.encryptionPassphrase)
-          .onChange(async (value) => {
-            settings.encryptionPassphrase = value;
-            await this.plugin.saveSettings();
-          });
-      });
-
-    new Setting(containerEl)
-      .setName('Salt')
-      .setDesc('Per-vault salt in Base64. Generate it once, then copy the same value to every device.')
-      .addText((text) =>
-        text
-          .setValue(settings.encryptionSaltB64)
-          .onChange(async (value) => {
-            settings.encryptionSaltB64 = value.trim();
-            await this.plugin.saveSettings();
-          })
+        text.setValue(settings.encryptionSaltB64).onChange(async (value) => {
+          settings.encryptionSaltB64 = value.trim();
+          await this.plugin.saveSettings();
+        })
       )
       .addButton((button) =>
         button.setButtonText('Generate').onClick(() => {
@@ -156,28 +157,13 @@ export class CipherSyncSettingTab extends PluginSettingTab {
           ).open();
         })
       );
-
-    new Setting(containerEl).setName('Actions').setHeading();
-
-    new Setting(containerEl)
-      .setName('Connection')
-      .setDesc('Connect to or disconnect from the sync server.')
-      .addButton((button) => button.setButtonText('Connect').onClick(() => void this.plugin.connect()))
-      .addButton((button) => button.setButtonText('Disconnect').onClick(() => this.plugin.disconnect()));
-
-    new Setting(containerEl)
-      .setName('Full sync')
-      .setDesc('Compare every file with the server instead of applying only recent changes.')
-      .addButton((button) =>
-        button.setButtonText('Sync now').onClick(() => void this.plugin.syncManager?.requestFullSync())
-      );
   }
 
   private async generateSalt(): Promise<void> {
     const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
     this.plugin.settings.encryptionSaltB64 = btoa(String.fromCharCode(...salt));
     await this.plugin.saveSettings();
-    this.display();
+    this.update();
     new Notice('Cipher Sync: new salt generated. Copy it to your other devices.');
   }
 }
