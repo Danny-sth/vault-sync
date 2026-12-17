@@ -1,0 +1,73 @@
+{
+  "description": "Known-answer vectors for Cipher Sync encryption, blob format version 1. All byte strings are hex. Content and paths are UTF-8.",
+  "kdf": {
+    "algorithm": "PBKDF2-HMAC-SHA256",
+    "iterations": 600000,
+    "keyBytes": 32
+  },
+  "keys": [
+    {
+      "passphrase": "correct horse battery staple",
+      "saltHex": "0102030405060708090a0b0c0d0e0f10",
+      "keyHex": "0008e69b89ffac1aa7bb1f44289ba65afaa711dd450f0aab6c322e4cd57bb216"
+    },
+    {
+      "passphrase": "пароль с юникодом ✓",
+      "saltHex": "ffeeddccbbaa99887766554433221100",
+      "keyHex": "e5e4eca972206a602f6033aac24db3b239a118f26aa0c340e70cf7d34a8da8de"
+    }
+  ],
+  "blobs": [
+    {
+      "key": 0,
+      "path": "Welcome.md",
+      "plaintextHex": "",
+      "blobHex": "56534501c54734c10ef8437ffee39f5135ba0d2c885e14fc489d68a7d352bdb3"
+    },
+    {
+      "key": 0,
+      "path": "Welcome.md",
+      "plaintextHex": "48656c6c6f2c207661756c742e0a",
+      "blobHex": "56534501fcd11b9722c7fa5dc080fb78f6047c5ef7895637363fa9d25f7ae15faa4c1840d07dbe92100375640888"
+    },
+    {
+      "key": 0,
+      "path": "Projects/Garden plan.md",
+      "plaintextHex": "2d205b785d204f726465722073656564730a2d205b205d204275696c642074776f2072616973656420626564730a",
+      "blobHex": "56534501fd41911d77478be05b9e9fe6646d21719ffe48760fb7af7ab3bd97cf6ae1e09a547c5e67ca5303e7011abaa5f2b1246c5204bd3a9fa2e6ed626eae569b76235d977a3acecfc68cc16c47"
+    },
+    {
+      "key": 1,
+      "path": "Дневник/2026-12-17.md",
+      "plaintextHex": "d097d0b0d0bcd0b5d182d0bad0b020d18120d18ed0bdd0b8d0bad0bed0b4d0bed0bc20e2809420e697a5e69cace8aa9e20e29c930a",
+      "blobHex": "565345019a0457c6885f4fab9c430e0a34544e8bad67c1969d0f3ded5e9d25914adb9518ae76c2b5271d42f61dfe99e1ca5b5064cf67c3193a4a1f10f5027d389a77e0de527b4a96a8535fd339e50922ba542caee8"
+    }
+  ],
+  "paths": [
+    {
+      "key": 0,
+      "path": "Welcome.md",
+      "encrypted": "hrjp3wjhysgq74l3na36zfbnwfqgb2saplts5piekbnmv6fvzlmln7lgp47de"
+    },
+    {
+      "key": 0,
+      "path": "Projects/Garden plan.md",
+      "encrypted": "by7ivrk55ogu6w64qkkioakm5qdj6bdw3lrabsffkzcm6z5oyj56zkmsfq/ubi5p5g2sxetaybhtieuiomc2o3xic4h2fzej6zj347uzhw4rmyzu66kquvdxxa3ww7q"
+    },
+    {
+      "key": 1,
+      "path": "Дневник/2026-12-17.md",
+      "encrypted": "vhjjdttmxxoshfr6klz5kjms6vql5u77ngusthkiv4jqsarva7p2gjci2e5zcn3puq6a/lcpczqywqcvn5xtnhfs5pqld5r47yx5rzskubk6uz3je5fxcvukthepdewb4z5pw4i"
+    },
+    {
+      "key": 0,
+      "path": ".obsidian/plugins/some-plugin/data.json",
+      "encrypted": "sn6evxdt7aesekuzftp2feafpe4udxbhsswcu3ofkgj5zbvw57ydgru6z73q/i67wmk7w37gwqzn6qvfqp3wogccawin5tcvyyvdmafyz3v2jxrowroyh/ww4tuq422fsvazhgiek5uqkh45czjukk6i6z3q4dwuvujqwvhbvav3pukgifc4y/ydvk4mv6qb5v4c5vgd3vp46fsmmqnw2mxjhooty72y7sonph3g6xtqofzhvq"
+    },
+    {
+      "key": 0,
+      "path": "Long/a very long note name a very long note name a very long note name a very long note name a very long note name a very long note name a very long note name a very long note name.md",
+      "encrypted": "77xkzxsyrfkklazxjxtki4ifxw4c5aezabntydvijsw4mzvhj2ya/82-5ybwikssuxtncpvncudczmbrsk3ywjmqk5xi26frdm3upfrdqoefdbnxu6t4etat4zafpbutdjhjah33jfszojdcq4tv3quaxsfjyamvh4dz22svj3f2umyapvhmkhputgh3d4taodpcrp36nrdhzkt2kbp6dcd56ipr3t5rc7at63fs3ize/tj2r2e6nsd3ztcyduftio2dpwawkwa23ge2oxkndre6d5rxsoyati2wrhcotrgszjngkrjhn6tgkqk2buuutqkwrc2fkygwjklw4rn7szzr36zfe2vja4xgct73xxi4fgpjvzwer2cudr7mrvbtswq"
+    }
+  ]
+}

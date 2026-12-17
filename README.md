@@ -121,6 +121,23 @@ what it is called. The full design is in [docs/encryption-design.md](docs/encryp
 A wrong passphrase cannot damage your vault: if most of the server's data fails to decrypt,
 the plugin stops the sync instead of treating the vault as empty.
 
+### Threat model
+
+| Who | What they can do | What they cannot do |
+|---|---|---|
+| Someone with the server's disk or backups | Count files, see sizes, the shape of the folder tree and when files change | Read content, file names or folder names |
+| Someone on the network | Same as above, if there is no TLS in front of the server | Read or forge files: every blob is authenticated |
+| A malicious server | Withhold files, serve an old version, delete what it stores | Read anything, or swap one file's content for another's: the path is authenticated with the content |
+| Someone with one of your devices | Everything. The device holds the key | — |
+
+The cryptography has not had an independent audit. What you can check yourself:
+
+- The primitives come from the audited [noble](https://paulmillr.com/noble/) libraries and WebCrypto. Nothing is hand-rolled.
+- [`test/vectors/crypto-v1.json`](test/vectors/crypto-v1.json) holds known-answer vectors. `npm test` checks them against the plugin, the server-side mirror, and an independent decryption written with Node's built-in `crypto`.
+- Releases are built by GitHub Actions with a [build attestation](https://github.com/Danny-sth/cipher-sync/attestations), and the Obsidian directory reproduces `main.js` from source byte for byte.
+
+Found a problem? See [SECURITY.md](SECURITY.md).
+
 ## What is synced
 
 Everything in the vault, including the configuration folder, except:

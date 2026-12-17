@@ -1,0 +1,57 @@
+name: Bug report
+description: Something does not sync, or syncs wrongly
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste your server token, passphrase or salt. For a security problem, use
+        [private vulnerability reporting](https://github.com/Danny-sth/cipher-sync/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. On the laptop, …
+        2. On the phone, …
+    validations:
+      required: true
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin version
+      placeholder: "3.1.0"
+    validations:
+      required: true
+  - type: input
+    id: obsidian
+    attributes:
+      label: Obsidian version and platform
+      placeholder: "1.15.1, Android 15 and Ubuntu 24.04"
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server
+      description: Commit or date of the server build, and how it runs (Docker, systemd).
+  - type: dropdown
+    id: e2ee
+    attributes:
+      label: End-to-end encryption
+      options: ["On", "Off"]
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Lines starting with [CipherSync] from the developer console (Ctrl+Shift+I), and the server log around the same time.
+      render: text
