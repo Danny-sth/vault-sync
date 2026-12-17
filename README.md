@@ -79,9 +79,22 @@ token never crosses the network unencrypted.
 In Obsidian open **Settings → Community plugins → Browse**, search for **Cipher Sync**,
 install it and enable it.
 
-### 3. Connect
+### 3. Turn on encryption
 
-Open the plugin settings and fill in:
+Do this before the first connection, so that nothing ever reaches the server unencrypted.
+On the first device open the plugin settings and:
+
+1. Enable **Encrypt the vault**.
+2. Enter a strong **Passphrase**: it is the only thing between a stolen server and your notes.
+3. Press **Generate** next to **Salt**.
+
+On every other device enter the **same passphrase and the same salt**. Keep both somewhere
+safe: without them the data on the server cannot be decrypted by anyone, including you.
+Changing the passphrase or salt later means re-encrypting the whole vault on a stopped server.
+
+### 4. Connect
+
+Fill in:
 
 | Setting | Value |
 |---|---|
@@ -90,20 +103,15 @@ Open the plugin settings and fill in:
 
 Run the **Connect** command. The status bar shows 🟢 when the device is connected.
 
-### 4. Turn on encryption
+### Safety nets
 
-On the first device:
-
-1. Enable **Encrypt the vault**.
-2. Enter a strong **Passphrase**.
-3. Press **Generate** next to **Salt**.
-4. Reconnect.
-
-On every other device enter the **same passphrase and the same salt**, then connect. Keep both
-somewhere safe: without them the data on the server cannot be decrypted by anyone, including you.
-
-Turn encryption on before the first sync. Changing the passphrase or salt later means
-re-encrypting the whole vault on a stopped server.
+- **A server cannot empty your vault.** When the server asks a device to delete more than 20
+  files that are also more than a quarter of what the device has synced, nothing is deleted
+  and you are told. If you did remove them on another device, run **Full sync and apply
+  deletions**.
+- **A lost or replaced server database deletes nothing.** The server database carries an
+  identity. A device that meets another one forgets what it knew about the old server and
+  uploads its files again, instead of reading "the server has no such file" as "deleted".
 
 ## How the encryption works
 

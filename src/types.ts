@@ -19,6 +19,11 @@ export interface SyncResponse {
   type: 'sync_response';
   requestId?: string;
   currentSeq: number;
+  /**
+   * Identity of the server's database: born with it, the same in every response until the
+   * database is lost or replaced. Absent from servers older than 2.1.0.
+   */
+  serverEpoch?: string;
   files: FileInfo[];
   tombstones: TombstoneInfo[];
   /**

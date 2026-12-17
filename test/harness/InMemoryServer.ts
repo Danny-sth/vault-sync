@@ -24,6 +24,12 @@ export class InMemoryServer {
   readonly tombstones = new Map<string, { seq: number; deletedAt: number }>();
   tombstoneFloor = 0;
 
+  /**
+   * @param epoch - what the real server keeps in sync_meta and sends with every sync response:
+   *   a value born with its database. `undefined` plays a server from before epochs existed.
+   */
+  constructor(readonly epoch: string | undefined = `epoch-${Math.random()}`) {}
+
   private subscribers = new Map<string, (msg: ServerMessage) => void>();
 
   subscribe(deviceId: string, handler: (msg: ServerMessage) => void): void {
@@ -83,7 +89,7 @@ export class InMemoryServer {
 
   /** Mirrors SyncService.getChangesSince: sparse delta, or full state below the floor. */
   sync(lastSeq: number): SyncResponse {
-    if (lastSeq < this.tombstoneFloor) return this.fullState();
+    if (lastSeq <= 0 || lastSeq < this.tombstoneFloor) return this.fullState();
     const files: FileInfo[] = [];
     for (const [path, f] of this.files) {
       if (f.seq > lastSeq) files.push({ path, hash: f.hash, mtime: f.mtime, size: f.content.byteLength, seq: f.seq });
@@ -92,7 +98,7 @@ export class InMemoryServer {
     for (const [path, t] of this.tombstones) {
       if (t.seq > lastSeq) tombstones.push({ path, deletedAt: t.deletedAt, seq: t.seq });
     }
-    return { type: 'sync_response', currentSeq: this.seq, files, tombstones, fullState: false };
+    return { type: 'sync_response', currentSeq: this.seq, serverEpoch: this.epoch, files, tombstones, fullState: false };
   }
 
   fullState(): SyncResponse {
@@ -104,7 +110,7 @@ export class InMemoryServer {
     for (const [path, t] of this.tombstones) {
       tombstones.push({ path, deletedAt: t.deletedAt, seq: t.seq });
     }
-    return { type: 'sync_response', currentSeq: this.seq, files, tombstones, fullState: true };
+    return { type: 'sync_response', currentSeq: this.seq, serverEpoch: this.epoch, files, tombstones, fullState: true };
   }
 
   /** Mirrors the TTL cleanup: prune tombstones and raise the floor to the max pruned seq. */

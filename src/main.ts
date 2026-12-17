@@ -40,6 +40,11 @@ export default class CipherSyncPlugin extends Plugin {
       name: 'Full sync',
       callback: () => void this.syncManager?.requestFullSync(),
     });
+    this.addCommand({
+      id: 'full-sync-apply-deletions',
+      name: 'Full sync and apply deletions',
+      callback: () => void this.syncManager?.requestFullSync(true),
+    });
 
     this.syncManager = new SyncManager(this.app, this.settings);
     this.syncManager.onConnectionChange = (connected) => this.updateStatusBar(connected);

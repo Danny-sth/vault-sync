@@ -22,6 +22,9 @@ class FakeLocalState {
   close(): void {}
   async getLastSeq(): Promise<number> { return (this.s.state.get('lastSeq') as number) ?? 0; }
   async setLastSeq(seq: number): Promise<void> { this.s.state.set('lastSeq', seq); }
+  async getServerEpoch(): Promise<string | null> { return (this.s.state.get('serverEpoch') as string) ?? null; }
+  async setServerEpoch(epoch: string): Promise<void> { this.s.state.set('serverEpoch', epoch); }
+  async forgetServer(): Promise<void> { this.s.state.delete('lastSeq'); this.s.hashes.clear(); this.s.seqs.clear(); }
   async getFileHash(path: string): Promise<string | null> { return this.s.hashes.get(path) ?? null; }
   async setFileHash(path: string, hash: string): Promise<void> { this.s.hashes.set(path, hash); }
   async deleteFileHash(path: string): Promise<void> { this.s.hashes.delete(path); }

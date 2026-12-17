@@ -55,6 +55,8 @@ public class SyncMessage {
         private String type = "sync_response";
         private String requestId;
         private long currentSeq;
+        /** Identity of the server database; see SyncService#serverEpoch. */
+        private String serverEpoch;
         private List<FileInfo> files;
         private List<TombstoneInfo> tombstones;
         /**

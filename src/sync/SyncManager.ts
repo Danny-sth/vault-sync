@@ -8,6 +8,7 @@ import { ConflictResolver, SyncAction } from './ConflictResolver';
 import { FileOperationService } from './FileOperationService';
 import { SyncStatusNotice } from './SyncStatusNotice';
 import { describeSync, isWorthTelling, type SyncCounts } from './summary';
+import { isMassDeletion, LiveDeletionWindow, MassDeletionError } from './DeletionValve';
 import { BRAND } from '../ui/brand';
 import { BrandNotice } from '../ui/notice';
 import { tombstoneApplies as decideTombstone } from './TombstoneLogic';
@@ -56,6 +57,10 @@ export class SyncManager {
    * keeps a stale copy until a manual full sync. null = no outstanding failure.
    */
   private lowestFailedSeq: number | null = null;
+  /** True only inside a full sync the user started with "apply the deletions". */
+  private massDeletionAccepted = false;
+  private readonly liveDeletions = new LiveDeletionWindow();
+
 
   onConnectionChange?: (connected: boolean) => void;
 
@@ -194,6 +199,32 @@ export class SyncManager {
     this.stompClient.disconnect();
   }
 
+  /** Throws when a pass would delete a large share of the synced files and the user has not agreed. */
+  private refuseMassDeletion(planned: number, synced: number): void {
+    if (!this.massDeletionAccepted && isMassDeletion(planned, synced)) {
+      throw new MassDeletionError(planned, synced);
+    }
+  }
+
+  private warnMassDeletion(planned?: number): void {
+    const refused =
+      planned === undefined
+        ? 'The server keeps deleting files here. No more are deleted.'
+        : `The server asks to delete ${planned} files here. Nothing was deleted.`;
+    this.status.warn(`${refused} If you removed them on another device, run “Full sync and apply deletions”.`);
+  }
+
+  /** Reports a failed pass: a refused mass deletion as what it is, anything else as a failure. */
+  private reportFailure(e: unknown): void {
+    if (e instanceof MassDeletionError) {
+      console.warn(`[CipherSync] ${e.message}`);
+      this.warnMassDeletion(e.planned);
+      return;
+    }
+    console.error('[CipherSync] Sync failed:', e);
+    this.status.error('Sync failed. See the developer console for details.');
+  }
+
   /** Tells the user how a pass went. A pass that ran by itself and changed nothing stays silent. */
   private report(counts: SyncCounts): void {
     if (counts.failed > 0) this.status.warn(describeSync(counts));
@@ -309,6 +340,12 @@ export class SyncManager {
     if (!knownHash && !isPlugin) {
       console.debug(`[CipherSync] Ignoring remote delete for never-synced path: ${path}`);
       await this.advanceLastSeq(msg.seq);
+      return;
+    }
+    if (!(await this.liveDeletions.admit(Date.now(), async () => (await this.localState.getAllHashes()).size))) {
+      // Held back, and kept inside the next delta: the sync pass decides, with the user.
+      this.noteFailedSeq(msg.seq);
+      this.warnMassDeletion();
       return;
     }
     this.beginRemote(path);
@@ -579,7 +616,11 @@ export class SyncManager {
     await this.fileOps.cleanupEmptyParentFolders(path);
   }
 
-  async requestFullSync(): Promise<void> {
+  /**
+   * Reconciles the whole vault with the server.
+   * @param acceptDeletions - the user has confirmed a mass deletion the server asks for.
+   */
+  async requestFullSync(acceptDeletions = false): Promise<void> {
     if (this.destroyed) return;
     if (!this.isConnected()) {
       this.status.error('Not connected to the server.');
@@ -592,21 +633,55 @@ export class SyncManager {
     }
 
     this.isSyncing = true;
+    this.massDeletionAccepted = acceptDeletions;
     this.status.begin('Syncing…', false);
     try {
       this.lowestFailedSeq = null; // full pass retries everything; failures re-note below
-      const response = await this.stompClient.requestSync(0);
+      const response = await this.fetchServerState(true);
 
       const counts = await this.processFullSync(response);
       await this.advanceLastSeq(response.currentSeq);
 
       this.report(counts);
     } catch (e) {
-      console.error('[CipherSync] Full sync failed:', e);
-      this.status.error('Sync failed. See the developer console for details.');
+      this.reportFailure(e);
     } finally {
       this.isSyncing = false;
+      this.massDeletionAccepted = false;
     }
+  }
+
+  /**
+   * Asks the server for its state: all of it (`full`), or what changed since this device's
+   * last seen seq.
+   *
+   * Everything this device remembers (last seq, the hash and seq of each path) is true for one
+   * server database only. Read against another one, a synced file the server does not list
+   * looks exactly like a file deleted on the server, and the full pass would delete it here.
+   * So a server that is not the remembered one is met as a new device meets it: the memory is
+   * dropped first, and the full pass then uploads what the server lacks and deletes nothing.
+   */
+  private async fetchServerState(full: boolean): Promise<SyncResponse> {
+    const lastSeq = await this.localState.getLastSeq();
+    const response = await this.stompClient.requestSync(full ? 0 : lastSeq);
+    const knownEpoch = await this.localState.getServerEpoch();
+    const anotherServer =
+      (knownEpoch !== null && response.serverEpoch !== undefined && response.serverEpoch !== knownEpoch) ||
+      response.currentSeq < lastSeq; // a server's seq only grows; this also covers servers without an epoch
+
+    if (anotherServer) {
+      console.warn(
+        `[CipherSync] Another server database: epoch ${knownEpoch} → ${response.serverEpoch}, seq ${lastSeq} → ${response.currentSeq}. Local sync memory dropped.`
+      );
+      await this.localState.forgetServer();
+      new BrandNotice(
+        BRAND,
+        'warning',
+        'This is not the server database this vault was synced with. Nothing is deleted here: files the server lacks are uploaded again.'
+      );
+    }
+    if (response.serverEpoch !== undefined) await this.localState.setServerEpoch(response.serverEpoch);
+    return anotherServer && !response.fullState ? this.stompClient.requestSync(0) : response;
   }
 
   /**
@@ -637,8 +712,7 @@ export class SyncManager {
     this.status.begin('Syncing…', true);
     try {
       this.lowestFailedSeq = null; // this pass retries everything; failures re-note below
-      const lastSeq = await this.localState.getLastSeq();
-      const response = await this.stompClient.requestSync(lastSeq);
+      const response = await this.fetchServerState(false);
       const counts = response.fullState
         ? await this.processFullSync(response)
         : await this.processIncrementalSync(response);
@@ -647,8 +721,7 @@ export class SyncManager {
       await this.advanceLastSeq(response.currentSeq);
       this.report(counts);
     } catch (e) {
-      console.error('[CipherSync] Incremental sync failed:', e);
-      this.status.error('Sync failed. See the developer console for details.');
+      this.reportFailure(e);
     } finally {
       this.isSyncing = false;
     }
@@ -665,6 +738,13 @@ export class SyncManager {
     const files = response.files || [];
     const tombstoneList = response.tombstones || [];
     console.debug(`[CipherSync] Incremental delta: ${files.length} files, ${tombstoneList.length} tombstones, currentSeq=${response.currentSeq}`);
+
+    const synced = await this.localState.getAllHashes();
+    const doomed = tombstoneList.filter((t) => {
+      const path = this.toRealPath(t.path);
+      return path !== null && synced.has(path);
+    }).length;
+    this.refuseMassDeletion(doomed, synced.size);
 
     let downloaded = 0;
     let downloadFailed = 0;
@@ -874,6 +954,14 @@ export class SyncManager {
       console.warn(`[CipherSync] ${SyncFilter.getListingErrors()} directory listing(s) failed — deletion inference disabled this pass`);
     }
     const localHashes = await this.localState.getAllHashes();
+
+    // Every synced local file the server no longer lists is about to be deleted here,
+    // with a tombstone or by absence.
+    let doomed = 0;
+    for (const path of localFilePaths) {
+      if (localHashes.has(path) && !serverFiles.has(path)) doomed++;
+    }
+    this.refuseMassDeletion(doomed, localHashes.size);
 
     // Record the seq the server reports for every path (live files AND
     // tombstones) so this device's per-path version is always current — this is

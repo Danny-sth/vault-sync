@@ -37,6 +37,11 @@ public class McpSecurityConfig {
     @Value("${vault-sync.mcp-token}")
     private String mcpToken;
 
+    @jakarta.annotation.PostConstruct
+    void requireToken() {
+        TokenValidator.requireStrong(mcpToken, "vault-sync.mcp-token");
+    }
+
     /**
      * MCP endpoints — static bearer token only.
      */

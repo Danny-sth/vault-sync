@@ -64,6 +64,8 @@ describe('офлайн-удаления (баг 2026-07-08: чистка duq-д�
     const b = await bootDevice('B');
     expect(b.localPaths()).toEqual(['a.md', 'b.md', 'c.md']);
 
+    await a.connectAndSync(); // A уже видел состояние сервера (lastSeq > 0), как любое работающее устройство
+
     // Obsidian закрыт → правки мимо плагина.
     a.stop();
     offlineDelete(a.fs, 'a.md');
@@ -89,6 +91,7 @@ describe('офлайн-удаления (баг 2026-07-08: чистка duq-д�
     const b = await bootDevice('B');
     expect(await b.readLocal('docs/Note.md')).toBe('важное');
 
+    await a.connectAndSync(); // A уже видел состояние сервера (lastSeq > 0)
     a.stop();
     offlineDelete(a.fs, 'docs/Note.md');
     offlineWrite(a.fs, 'docs/archive/Note.md', 'важное');
@@ -418,5 +421,162 @@ describe('конфликт выгрузки файла настроек', () => 
     expect(phone.localPaths().filter(p => p.includes('(conflict'))).toEqual([]);
     expect(new TextDecoder().decode(server.files.get(path)!.content)).toBe('["new-plugin"]');
     phone.stop(); desktop.stop();
+  });
+});
+
+describe('сервер подменён или потерял базу (17.12.2026: пустой сервер унёс локальный волт в корзину)', () => {
+  const NOTES = ['a.md', 'b.md', 'dir/c.md'];
+
+  async function deviceWithNotes(): Promise<TestDevice> {
+    const a = await bootDevice('A');
+    for (const p of NOTES) await a.writeLocal(p, `content of ${p}`);
+    await a.scan();
+    expect(server.livePaths()).toEqual(NOTES);
+    a.stop();
+    return a;
+  }
+
+  it('пустой сервер с другой эпохой: локальные файлы остаются и выгружаются заново', async () => {
+    const old = await deviceWithNotes();
+    const fresh = new InMemoryServer();
+    const a = new TestDevice(fresh, 'A', old.fs, old.local);
+    await a.start();
+    await a.connectAndSync();
+    await a.connectAndSync(); // второй проход — именно он раньше приходил полным и удалял
+
+    expect(a.localPaths()).toEqual(NOTES);
+    expect(fresh.livePaths()).toEqual(NOTES);
+    a.stop();
+  });
+
+  it('то же при ручном полном синке', async () => {
+    const old = await deviceWithNotes();
+    const fresh = new InMemoryServer();
+    const a = new TestDevice(fresh, 'A', old.fs, old.local);
+    await a.start();
+    a.stomp.goOnline();
+    await a.sm.requestFullSync();
+
+    expect(a.localPaths()).toEqual(NOTES);
+    expect(fresh.livePaths()).toEqual(NOTES);
+    a.stop();
+  });
+
+  it('сервер без эпохи, у которого счётчик пошёл назад, — тоже другой сервер', async () => {
+    server = new InMemoryServer(undefined);
+    const old = await deviceWithNotes();
+    const fresh = new InMemoryServer(undefined);
+    const a = new TestDevice(fresh, 'A', old.fs, old.local);
+    await a.start();
+    await a.connectAndSync();
+    await a.connectAndSync();
+
+    expect(a.localPaths()).toEqual(NOTES);
+    expect(fresh.livePaths()).toEqual(NOTES);
+    a.stop();
+  });
+
+  it('на новом сервере другая версия файла: принимается серверная, своя остаётся копией', async () => {
+    const old = await deviceWithNotes();
+    const fresh = new InMemoryServer();
+    const b = new TestDevice(fresh, 'B');
+    await b.start();
+    await b.connectAndSync();
+    await b.writeLocal('a.md', 'other server, other text');
+    await b.scan();
+
+    const a = new TestDevice(fresh, 'A', old.fs, old.local);
+    await a.start();
+    await a.connectAndSync();
+
+    expect(await a.readLocal('a.md')).toBe('other server, other text');
+    const copies = a.localPaths().filter((p) => p.includes('conflict'));
+    expect(copies).toHaveLength(1);
+    expect(await a.readLocal(copies[0])).toBe('content of a.md');
+    a.stop(); b.stop();
+  });
+
+  it('контроль: тот же сервер, файл удалён, tombstone вычищен — устаревшее устройство удаляет файл', async () => {
+    const a = await bootDevice('A');
+    const b = await bootDevice('B');
+    await a.writeLocal('gone.md', 'x');
+    await a.scan();
+    await b.flushDebounce();
+    b.stop();
+
+    await a.deleteLocal('gone.md');
+    await a.scan();
+    server.pruneAllTombstones();
+
+    const b2 = new TestDevice(server, 'B', b.fs, b.local);
+    await b2.start();
+    await b2.connectAndSync();
+    expect(await b2.readLocal('gone.md')).toBeNull();
+    a.stop(); b2.stop();
+  });
+});
+
+describe('клапан массовых удалений (17.12.2026: сервер не может опустошить волт устройства)', () => {
+  async function seed(a: TestDevice, count: number): Promise<string[]> {
+    const paths = Array.from({ length: count }, (_, i) => `n${String(i).padStart(3, '0')}.md`);
+    for (const p of paths) await a.writeLocal(p, `note ${p}`);
+    await a.scan();
+    await a.connectAndSync();
+    return paths;
+  }
+
+  it('офлайн-устройство: сервер удалил всё — ничего не удаляется, пока пользователь не подтвердит', async () => {
+    const a = await bootDevice('A');
+    const paths = await seed(a, 30);
+    a.stop();
+    for (const p of paths) server.delete(p, 'attacker');
+
+    const a2 = new TestDevice(server, 'A', a.fs, a.local);
+    await a2.start();
+    await a2.connectAndSync();
+    await a2.connectAndSync();
+    expect(a2.localPaths()).toEqual(paths);
+
+    await a2.sm.requestFullSync(true);
+    expect(a2.localPaths()).toEqual([]);
+    a2.stop();
+  });
+
+  it('то же, когда tombstone-ы вычищены и сервер отдаёт пустое полное состояние', async () => {
+    const a = await bootDevice('A');
+    const paths = await seed(a, 30);
+    a.stop();
+    for (const p of paths) server.delete(p, 'attacker');
+    server.pruneAllTombstones();
+
+    const a2 = new TestDevice(server, 'A', a.fs, a.local);
+    await a2.start();
+    await a2.connectAndSync();
+    await a2.sm.requestFullSync();
+    expect(a2.localPaths()).toEqual(paths);
+    a2.stop();
+  });
+
+  it('устройство на связи: поток удалений останавливается на пороге', async () => {
+    const a = await bootDevice('A');
+    const paths = await seed(a, 30);
+    for (const p of paths) server.delete(p, 'attacker');
+    await a.flushDebounce();
+
+    expect(a.localPaths().length).toBe(10);
+    a.stop();
+  });
+
+  it('контроль: удаление папки из 25 заметок в волте на 200 проходит', async () => {
+    const a = await bootDevice('A');
+    const paths = await seed(a, 200);
+    a.stop();
+    for (const p of paths.slice(0, 25)) server.delete(p, 'B');
+
+    const a2 = new TestDevice(server, 'A', a.fs, a.local);
+    await a2.start();
+    await a2.connectAndSync();
+    expect(a2.localPaths()).toEqual(paths.slice(25));
+    a2.stop();
   });
 });

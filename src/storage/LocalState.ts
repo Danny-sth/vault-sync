@@ -110,6 +110,33 @@ export class LocalState {
     await this.set(STORE_STATE, 'lastSeq', seq);
   }
 
+  /** The epoch of the server this state was built against, or null before the first one was seen. */
+  async getServerEpoch(): Promise<string | null> {
+    return this.get<string>(STORE_STATE, 'serverEpoch');
+  }
+
+  async setServerEpoch(epoch: string): Promise<void> {
+    await this.set(STORE_STATE, 'serverEpoch', epoch);
+  }
+
+  /**
+   * Drops everything this device remembers about a server: the last seq, and the hash and seq
+   * of every path. Local files and queued operations stay. After this the device looks at the
+   * server as a new one would, so nothing local can be read as "deleted on the server".
+   */
+  async forgetServer(): Promise<void> {
+    if (!this.db) throw new Error('Database not initialized');
+
+    return new Promise((resolve, reject) => {
+      const tx = this.db!.transaction([STORE_STATE, STORE_HASHES, STORE_SEQS], 'readwrite');
+      tx.objectStore(STORE_STATE).delete('lastSeq');
+      tx.objectStore(STORE_HASHES).clear();
+      tx.objectStore(STORE_SEQS).clear();
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB request failed'));
+      tx.oncomplete = () => resolve();
+    });
+  }
+
   async getFileHash(path: string): Promise<string | null> {
     return this.get<string>(STORE_HASHES, path);
   }

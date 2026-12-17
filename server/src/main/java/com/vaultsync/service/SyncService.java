@@ -44,6 +44,16 @@ public class SyncService {
 
     /** sync_meta key holding the highest seq among tombstones already pruned by TTL. */
     private static final String META_TOMBSTONE_FLOOR = "tombstoneFloorSeq";
+    private static final String META_SERVER_EPOCH = "serverEpoch";
+
+    /**
+     * Identity of this database: a random value written once, when the database is first
+     * opened, and sent with every sync response. A client keeps per-path memory (hashes, seqs)
+     * that is only true for one database; when the epoch it sees differs from the one it
+     * remembers (database lost, wiped or replaced), it drops that memory instead of reading
+     * "the server does not list my file" as "the file was deleted".
+     */
+    private String serverEpoch;
 
     /**
      * A delta from a client whose lastSeq is below this value is unsafe — a deletion in its
@@ -124,6 +134,11 @@ public class SyncService {
         tombstoneFloorSeq = syncMetaRepository.findById(META_TOMBSTONE_FLOOR)
                 .map(SyncMeta::getValue).orElse(0L);
         log.info("Tombstone floor seq = {}", tombstoneFloorSeq);
+        serverEpoch = Long.toHexString(syncMetaRepository.findById(META_SERVER_EPOCH)
+                .orElseGet(() -> syncMetaRepository.save(SyncMeta.builder()
+                        .key(META_SERVER_EPOCH).value(new java.security.SecureRandom().nextLong()).build()))
+                .getValue());
+        log.info("Server epoch = {}", serverEpoch);
         if (fileRepository.count() == 0) {
             scanExistingFiles();
         }
@@ -244,6 +259,7 @@ public class SyncService {
 
         return SyncMessage.SyncResponse.builder()
                 .currentSeq(currentSeq())
+                .serverEpoch(serverEpoch)
                 .fullState(true)
                 .files(files.stream()
                         .map(f -> SyncMessage.FileInfo.builder()
@@ -278,6 +294,7 @@ public class SyncService {
 
         return SyncMessage.SyncResponse.builder()
                 .currentSeq(currentSeq())
+                .serverEpoch(serverEpoch)
                 .fullState(false)
                 .files(files.stream()
                         .map(f -> SyncMessage.FileInfo.builder()
