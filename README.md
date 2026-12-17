@@ -1,4 +1,4 @@
-# Cipher Sync (vault-sync)
+# Cipher Sync
 
 [![CI](https://github.com/Danny-sth/cipher-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/Danny-sth/cipher-sync/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Danny-sth/cipher-sync)](https://github.com/Danny-sth/cipher-sync/releases/latest)
