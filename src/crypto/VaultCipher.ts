@@ -1,4 +1,4 @@
-import { deriveKey, encryptBlob, decryptBlob, encryptPath, decryptPath, BLOB_MAGIC } from './VaultCrypto';
+import { deriveKey, encryptBlob, decryptBlob, encryptPath, decryptPath, deletionProof, BLOB_MAGIC } from './VaultCrypto';
 
 /**
  * Sync-engine-facing wrapper around {@link VaultCrypto}.
@@ -49,6 +49,11 @@ export class VaultCipher {
   /** Encrypted server path → real vault path. */
   decryptPath(path: string): string {
     return decryptPath(this.key, path);
+  }
+
+  /** Proof for the server path and blob hash of a file this device deletes; see {@link deletionProof}. */
+  deletionProof(serverPath: string, blobHashHex: string): string {
+    return deletionProof(this.key, serverPath, blobHashHex);
   }
 
   /**

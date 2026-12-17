@@ -25,6 +25,11 @@ function deriveNonce(key, path, plain) {
   return createHmac('sha256', key).update(msg).digest().subarray(0, NONCE_LEN);
 }
 
+/** Proof that a key holder deleted the blob with this hash at this encrypted path (see VaultCrypto.ts). */
+export function deletionProof(key, encPath, blobHashHex) {
+  return createHmac('sha256', key).update(`cipher-sync/delete/v1\0${encPath}\0${blobHashHex}`, 'utf8').digest('hex');
+}
+
 export function encryptBlob(key, path, plain) {
   const nonce = deriveNonce(key, path, plain);
   const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_LEN });

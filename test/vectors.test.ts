@@ -109,3 +109,14 @@ describe('encryption vectors: names', () => {
     }
   });
 });
+
+describe('deletion proof', () => {
+  it('the plugin, the mirror and an independent HMAC agree', () => {
+    const key = Uint8Array.from({ length: 32 }, (_, i) => i);
+    const encPath = 'mfrggzdfmztwq2lk/nbswy3dpeb3w64tmmq';
+    const hash = 'a'.repeat(64);
+    const expected = createHmac('sha256', key).update(`cipher-sync/delete/v1\0${encPath}\0${hash}`).digest('hex');
+    expect(plugin.deletionProof(key, encPath, hash)).toBe(expected);
+    expect((mirrorModule as unknown as { deletionProof(k: Uint8Array, p: string, h: string): string }).deletionProof(key, encPath, hash)).toBe(expected);
+  });
+});

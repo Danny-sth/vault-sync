@@ -1,4 +1,4 @@
-import { FileInfo, ServerMessage, SyncResponse, TombstoneInfo } from '../../src/types';
+import { FileInfo, ServerMessage, SignedDeletion, SyncResponse, TombstoneInfo } from '../../src/types';
 
 export interface ServerFile {
   content: Uint8Array;
@@ -21,7 +21,7 @@ export type UploadResult =
 export class InMemoryServer {
   private seq = 0;
   readonly files = new Map<string, ServerFile>();
-  readonly tombstones = new Map<string, { seq: number; deletedAt: number }>();
+  readonly tombstones = new Map<string, { seq: number; deletedAt: number; proof?: string; hash?: string }>();
   tombstoneFloor = 0;
 
   /**
@@ -73,12 +73,14 @@ export class InMemoryServer {
     return { status: 200, seq };
   }
 
-  /** Mirrors SyncService.processFileDelete — idempotent for a missing file. */
-  delete(path: string, deviceId: string): { seq: number } {
+  /** Mirrors SyncService.processFileDelete: a repeated deletion keeps the first tombstone. */
+  delete(path: string, deviceId: string, signed?: SignedDeletion): { seq: number } {
+    const standing = this.tombstones.get(path);
+    if (!this.files.has(path) && standing) return { seq: standing.seq }; // already gone: the first tombstone stands
     const seq = ++this.seq;
     this.files.delete(path);
-    this.tombstones.set(path, { seq, deletedAt: Date.now() });
-    this.broadcast(deviceId, { type: 'file_deleted', path, seq, deviceId });
+    this.tombstones.set(path, { seq, deletedAt: Date.now(), ...signed });
+    this.broadcast(deviceId, { type: 'file_deleted', path, seq, deviceId, ...signed });
     return { seq };
   }
 
@@ -96,7 +98,7 @@ export class InMemoryServer {
     }
     const tombstones: TombstoneInfo[] = [];
     for (const [path, t] of this.tombstones) {
-      if (t.seq > lastSeq) tombstones.push({ path, deletedAt: t.deletedAt, seq: t.seq });
+      if (t.seq > lastSeq) tombstones.push({ path, deletedAt: t.deletedAt, seq: t.seq, proof: t.proof, hash: t.hash });
     }
     return { type: 'sync_response', currentSeq: this.seq, serverEpoch: this.epoch, files, tombstones, fullState: false };
   }
@@ -108,7 +110,7 @@ export class InMemoryServer {
     }
     const tombstones: TombstoneInfo[] = [];
     for (const [path, t] of this.tombstones) {
-      tombstones.push({ path, deletedAt: t.deletedAt, seq: t.seq });
+      tombstones.push({ path, deletedAt: t.deletedAt, seq: t.seq, proof: t.proof, hash: t.hash });
     }
     return { type: 'sync_response', currentSeq: this.seq, serverEpoch: this.epoch, files, tombstones, fullState: true };
   }

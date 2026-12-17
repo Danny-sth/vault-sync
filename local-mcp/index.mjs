@@ -16,7 +16,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { deriveKey, encryptBlob, decryptBlob, encryptPath, decryptPath } from '../server/scripts/vault-crypto.mjs';
+import { createHash } from 'node:crypto';
+import { deriveKey, encryptBlob, decryptBlob, encryptPath, decryptPath, deletionProof } from '../server/scripts/vault-crypto.mjs';
 
 const CONFIG_DIR = join(homedir(), '.config', 'vault-sync');
 const UPSTREAM_URL = process.env.VAULT_MCP_URL;
@@ -209,7 +210,13 @@ server.registerTool('vault_delete', {
   inputSchema: { path: z.string() },
 }, async ({ path }) => {
   const real = checkPath(path);
-  const r = await call('delete_blob', { path: encryptPath(key, real) });
+  // The deletion is signed with the vault key, so devices apply it as the user's own act
+  // (an unsigned mass deletion is held back by the plugin as a possible server fault).
+  const encPath = encryptPath(key, real);
+  const current = await call('get_blob', { path: encPath });
+  if (!current.success) throw new Error('delete failed: ' + (current.error || 'not found'));
+  const hash = createHash('sha256').update(Buffer.from(current.blobBase64, 'base64')).digest('hex');
+  const r = await call('delete_blob', { path: encPath, proof: deletionProof(key, encPath, hash), hash });
   if (!r.success) throw new Error('delete failed: ' + (r.error || 'unknown'));
   return text('deleted: ' + real);
 });

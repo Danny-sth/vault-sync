@@ -580,3 +580,80 @@ describe('клапан массовых удалений (17.12.2026: серве
     a2.stop();
   });
 });
+
+describe('подписанные удаления (17.12.2026: удаление держателем ключа клапан не останавливает)', () => {
+  const KEY = { passphrase: 'correct horse battery staple', saltB64: 'AAECAwQFBgcICQoLDA0ODw==' };
+
+  async function bootEncrypted(id: string, from?: TestDevice): Promise<TestDevice> {
+    const d = from ? new TestDevice(server, id, from.fs, from.local, KEY) : new TestDevice(server, id, undefined, undefined, KEY);
+    await d.start();
+    await d.connectAndSync();
+    return d;
+  }
+
+  async function seed(a: TestDevice, count: number): Promise<string[]> {
+    const paths = Array.from({ length: count }, (_, i) => `n${String(i).padStart(3, '0')}.md`);
+    for (const p of paths) await a.writeLocal(p, `note ${p}`);
+    await a.scan();
+    await a.connectAndSync();
+    return paths;
+  }
+
+  it('A удаляет 30 заметок — B (был офлайн) применяет без подтверждения', async () => {
+    const a = await bootEncrypted('A');
+    const paths = await seed(a, 30);
+    const b = await bootEncrypted('B');
+    expect(b.localPaths()).toEqual(paths);
+    b.stop();
+
+    for (const p of paths) await a.deleteLocal(p);
+    await a.scan();
+    expect(server.livePaths()).toEqual([]);
+    expect([...server.tombstones.values()].every((t) => t.proof && t.hash)).toBe(true);
+
+    const b2 = await bootEncrypted('B', b);
+    expect(b2.localPaths()).toEqual([]);
+    a.stop(); b2.stop();
+  });
+
+  it('то же вживую: поток подписанных удалений не упирается в порог', async () => {
+    const a = await bootEncrypted('A');
+    const paths = await seed(a, 30);
+    const b = await bootEncrypted('B');
+    for (const p of paths) await a.deleteLocal(p);
+    await a.scan();
+    await b.flushDebounce();
+
+    expect(b.localPaths()).toEqual([]);
+    a.stop(); b.stop();
+  });
+
+  it('удаление без подписи (сервер сам) по-прежнему останавливается', async () => {
+    const a = await bootEncrypted('A');
+    const paths = await seed(a, 30);
+    a.stop();
+    for (const p of [...server.files.keys()]) server.delete(p, 'filesystem');
+
+    const a2 = await bootEncrypted('A', a);
+    expect(a2.localPaths()).toEqual(paths);
+    a2.stop();
+  });
+
+  it('чужая подпись (перенесённая с другого файла) не принимается', async () => {
+    const a = await bootEncrypted('A');
+    const paths = await seed(a, 30);
+    const b = await bootEncrypted('B');
+    b.stop();
+
+    // A честно удаляет один файл; сервер подставляет его подпись ко всем остальным.
+    await a.deleteLocal(paths[0]);
+    await a.scan();
+    const stolen = [...server.tombstones.values()][0];
+    a.stop();
+    for (const p of [...server.files.keys()]) server.delete(p, 'attacker', { proof: stolen.proof!, hash: stolen.hash! });
+
+    const b2 = await bootEncrypted('B', b);
+    expect(b2.localPaths()).toEqual(paths);
+    b2.stop();
+  });
+});

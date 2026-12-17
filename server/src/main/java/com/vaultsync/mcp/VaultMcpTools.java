@@ -134,11 +134,13 @@ public class VaultMcpTools {
     /** Delete a blob (and its file) at a path, broadcasting the deletion to all devices. */
     @Tool(name = "delete_blob", description = "Delete a file (blob) from the encrypted vault and broadcast the deletion to all devices.")
     public DeleteBlobResult deleteBlob(
-            @ToolParam(description = "Encrypted vault path to the file to delete") String path) {
+            @ToolParam(description = "Encrypted vault path to the file to delete") String path,
+            @ToolParam(required = false, description = "Deletion proof: hex HMAC-SHA256(vault key, 'cipher-sync/delete/v1' NUL path NUL hash). Devices apply a signed deletion as the user's own; unsigned mass deletions are held back.") String proof,
+            @ToolParam(required = false, description = "Hex SHA-256 of the blob being deleted, as signed in the proof") String hash) {
         log.info("MCP tool called: delete_blob(path={})", path);
         if (path == null || path.isBlank()) return new DeleteBlobResult(false, null, "Path is required");
         try {
-            blobService.deleteBlob(path, "mcp");
+            blobService.deleteBlob(path, "mcp", proof, hash);
             return new DeleteBlobResult(true, path, null);
         } catch (Exception e) {
             log.error("Failed to delete blob {}: {}", path, e.getMessage());

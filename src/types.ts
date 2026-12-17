@@ -13,6 +13,8 @@ export interface FileDeletedMessage {
   path: string;
   seq: number;
   deviceId: string;
+  proof?: string;
+  hash?: string;
 }
 
 export interface SyncResponse {
@@ -46,6 +48,15 @@ export interface TombstoneInfo {
   path: string;
   deletedAt: number;
   seq: number;
+  /** Set when a key holder signed the deletion: the proof and the hash of the deleted blob. */
+  proof?: string;
+  hash?: string;
+}
+
+/** What a deleting key holder sends with a deletion; see VaultCrypto.deletionProof. */
+export interface SignedDeletion {
+  proof: string;
+  hash: string;
 }
 
 export interface SyncRequest {

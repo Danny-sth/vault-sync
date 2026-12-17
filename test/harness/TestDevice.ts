@@ -1,6 +1,6 @@
 import { SyncManager } from '../../src/sync/SyncManager';
 import { ConflictError } from '../../src/sync/SyncApiClient';
-import { PendingOperation, ServerMessage, SyncResponse, CipherSyncSettings, DEFAULT_SETTINGS } from '../../src/types';
+import { PendingOperation, ServerMessage, SignedDeletion, SyncResponse, CipherSyncSettings, DEFAULT_SETTINGS } from '../../src/types';
 import { FakeApp, FakeFsStore, makeFsStore, toArrayBuffer } from './FakeApp';
 import { InMemoryServer } from './InMemoryServer';
 
@@ -54,8 +54,8 @@ class FakeApiClient {
     if (!r) return null;
     return { content: toArrayBuffer(r.content), hash: r.hash };
   }
-  async delete(path: string): Promise<number> {
-    return this.server.delete(path, this.deviceId).seq;
+  async delete(path: string, signed?: SignedDeletion): Promise<number> {
+    return this.server.delete(path, this.deviceId, signed).seq;
   }
 }
 
@@ -107,10 +107,15 @@ export class TestDevice {
     readonly deviceId: string,
     readonly fs: FakeFsStore = makeFsStore(),
     readonly local: LocalStateStore = makeLocalStateStore(),
+    /** Passphrase and salt turn the cipher on, as on a real device. */
+    encryption?: { passphrase: string; saltB64: string },
   ) {
     this.app = new FakeApp(fs);
     // Protocol scenarios run without the cipher: it has its own tests (crypto, vectors).
     this.settings = { ...DEFAULT_SETTINGS, deviceId, debounceMs: 0, retryAttempts: 1, autoConnect: false, encryptionEnabled: false };
+    if (encryption) {
+      Object.assign(this.settings, { encryptionEnabled: true, encryptionPassphrase: encryption.passphrase, encryptionSaltB64: encryption.saltB64 });
+    }
   }
 
   /** Boot the plugin core: real SyncManager with fake transport/state injected. */

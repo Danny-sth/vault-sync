@@ -20,8 +20,7 @@ import {
   FileDeletedMessage,
   SyncResponse,
   PendingOperation,
-  ConnectionState,
-} from '../types';
+  ConnectionState, TombstoneInfo } from '../types';
 
 export class SyncManager {
   private app: App;
@@ -199,6 +198,17 @@ export class SyncManager {
     this.stompClient.disconnect();
   }
 
+  /**
+   * Whether a deletion the server relays was made by a holder of the vault key: it carries a
+   * proof over the very version this device has. Anything else (a deletion on the server's
+   * disk, an old client, a replayed proof for other content) is not authentic.
+   */
+  private async deletionIsAuthentic(path: string, deletion: { path: string; proof?: string; hash?: string }): Promise<boolean> {
+    if (!this.cipher || !deletion.proof || !deletion.hash) return false;
+    if ((await this.localState.getFileHash(path)) !== deletion.hash) return false;
+    return this.cipher.deletionProof(deletion.path, deletion.hash) === deletion.proof;
+  }
+
   /** Throws when a pass would delete a large share of the synced files and the user has not agreed. */
   private refuseMassDeletion(planned: number, synced: number): void {
     if (!this.massDeletionAccepted && isMassDeletion(planned, synced)) {
@@ -342,7 +352,8 @@ export class SyncManager {
       await this.advanceLastSeq(msg.seq);
       return;
     }
-    if (!(await this.liveDeletions.admit(Date.now(), async () => (await this.localState.getAllHashes()).size))) {
+    const authentic = await this.deletionIsAuthentic(path, msg);
+    if (!authentic && !(await this.liveDeletions.admit(Date.now(), async () => (await this.localState.getAllHashes()).size))) {
       // Held back, and kept inside the next delta: the sync pass decides, with the user.
       this.noteFailedSeq(msg.seq);
       this.warnMassDeletion();
@@ -606,7 +617,12 @@ export class SyncManager {
 
   /** Push a deletion to the server. Throws on failure (callers decide about queueing). */
   private async deleteFileCore(path: string): Promise<void> {
-    const deleteSeq = await this.apiClient.delete(this.toServerPath(path));
+    // Signed with the vault key over the version this device last synced, so other devices
+    // know a key holder deleted it, not the server.
+    const serverPath = this.toServerPath(path);
+    const hash = await this.localState.getFileHash(path);
+    const signed = this.cipher && hash ? { proof: this.cipher.deletionProof(serverPath, hash), hash } : undefined;
+    const deleteSeq = await this.apiClient.delete(serverPath, signed);
 
     await this.localState.deleteFileHash(path);
     // Remember the delete's seq (survives the deletion) so a later re-create
@@ -740,10 +756,11 @@ export class SyncManager {
     console.debug(`[CipherSync] Incremental delta: ${files.length} files, ${tombstoneList.length} tombstones, currentSeq=${response.currentSeq}`);
 
     const synced = await this.localState.getAllHashes();
-    const doomed = tombstoneList.filter((t) => {
+    let doomed = 0;
+    for (const t of tombstoneList) {
       const path = this.toRealPath(t.path);
-      return path !== null && synced.has(path);
-    }).length;
+      if (path !== null && synced.has(path) && !(await this.deletionIsAuthentic(path, t))) doomed++;
+    }
     this.refuseMassDeletion(doomed, synced.size);
 
     let downloaded = 0;
@@ -956,10 +973,18 @@ export class SyncManager {
     const localHashes = await this.localState.getAllHashes();
 
     // Every synced local file the server no longer lists is about to be deleted here,
-    // with a tombstone or by absence.
+    // with a tombstone or by absence. Those a key holder signed are the user's own doing;
+    // the rest is counted against the valve.
+    const signedTombstones = new Map<string, TombstoneInfo>();
+    for (const t of tombstoneList) {
+      const real = this.toRealPath(t.path);
+      if (real !== null) signedTombstones.set(real, t);
+    }
     let doomed = 0;
     for (const path of localFilePaths) {
-      if (localHashes.has(path) && !serverFiles.has(path)) doomed++;
+      if (!localHashes.has(path) || serverFiles.has(path)) continue;
+      const tombstone = signedTombstones.get(path);
+      if (!tombstone || !(await this.deletionIsAuthentic(path, tombstone))) doomed++;
     }
     this.refuseMassDeletion(doomed, localHashes.size);
 

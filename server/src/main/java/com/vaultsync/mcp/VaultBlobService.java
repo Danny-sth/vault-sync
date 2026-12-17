@@ -60,8 +60,8 @@ public class VaultBlobService {
     }
 
     /** Delete a blob and broadcast the deletion (tombstone), like a device delete. */
-    public long deleteBlob(String path, String deviceId) {
-        SyncMessage.FileDeleted msg = syncService.processFileDelete(path, deviceId);
+    public long deleteBlob(String path, String deviceId, String proof, String hash) {
+        SyncMessage.FileDeleted msg = syncService.processFileDelete(path, deviceId, proof, hash);
         syncService.broadcastFileDelete(msg);
         log.info("MCP blob deleted: {} (seq={})", path, msg.getSeq());
         return msg.getSeq();

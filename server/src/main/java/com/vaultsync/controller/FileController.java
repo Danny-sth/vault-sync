@@ -241,7 +241,7 @@ public class FileController {
             @RequestHeader("X-Device-Id") String deviceId) {
 
         try {
-            SyncMessage.FileDeleted deleteMsg = syncService.processFileDelete(request.path(), deviceId);
+            SyncMessage.FileDeleted deleteMsg = syncService.processFileDelete(request.path(), deviceId, request.proof(), request.hash());
             syncService.broadcastFileDelete(deleteMsg);
 
             log.info("File deleted (JSON): {} by {}", request.path(), deviceId);
@@ -257,7 +257,8 @@ public class FileController {
         }
     }
 
-    public record JsonDeleteRequest(String path) {}
+    /** proof and hash are optional: a key holder's signature of the deletion (see Tombstone#proof). */
+    public record JsonDeleteRequest(String path, String proof, String hash) {}
 
     /**
      * List all files and tombstones

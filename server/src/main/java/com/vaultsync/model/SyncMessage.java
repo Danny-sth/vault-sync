@@ -44,6 +44,9 @@ public class SyncMessage {
         private String path;
         private long seq;
         private String deviceId;
+        /** A key holder's signature of the deletion; see Tombstone#proof. */
+        private String proof;
+        private String hash;
     }
 
     @Data
@@ -91,6 +94,8 @@ public class SyncMessage {
         private String path;
         private long deletedAt;
         private long seq;
+        private String proof;
+        private String hash;
     }
 
     @Data

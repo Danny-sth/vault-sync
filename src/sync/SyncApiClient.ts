@@ -1,5 +1,5 @@
 import { requestUrl } from 'obsidian';
-import { CipherSyncSettings } from '../types';
+import { CipherSyncSettings, SignedDeletion } from '../types';
 
 /**
  * Thrown when the server rejects an upload (HTTP 409) because this device was
@@ -164,7 +164,7 @@ export class SyncApiClient {
   /**
    * Delete a file on the server.
    */
-  async delete(path: string): Promise<number> {
+  async delete(path: string, signed?: SignedDeletion): Promise<number> {
     const response = await requestUrl({
       url: `${this.baseUrl}/api/delete-json`,
       method: 'POST',
@@ -172,7 +172,7 @@ export class SyncApiClient {
         ...this.headers,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ path }),
+      body: JSON.stringify({ path, ...signed }),
     });
 
     if (response.status !== 200) {

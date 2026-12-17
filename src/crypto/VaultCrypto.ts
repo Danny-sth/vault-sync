@@ -124,6 +124,21 @@ function deriveNonce(key: Uint8Array, path: string, plain: Uint8Array): Uint8Arr
   return hmac(sha256, key, msg).subarray(0, NONCE_LEN);
 }
 
+/**
+ * Proof that a holder of the vault key deleted the blob with this hash at this path:
+ * hex HMAC-SHA256(key, "cipher-sync/delete/v1" 0x00 encPath 0x00 blobHash).
+ *
+ * A deletion is the one thing a server could otherwise invent without the key. The proof
+ * travels with the tombstone; a device applies a proven deletion as the user's own act and
+ * treats an unproven one with suspicion. Bound to the blob hash, an old proof cannot be
+ * replayed against a file created again at the same path with other content.
+ */
+export function deletionProof(key: Uint8Array, encPath: string, blobHashHex: string): string {
+  assertKey(key);
+  const msg = new TextEncoder().encode(`cipher-sync/delete/v1\0${encPath}\0${blobHashHex}`);
+  return Array.from(hmac(sha256, key, msg), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function assertKey(key: Uint8Array): void {
   if (key.length !== 32) {
     throw new Error(`VaultCrypto: key must be 32 bytes, got ${key.length}`);

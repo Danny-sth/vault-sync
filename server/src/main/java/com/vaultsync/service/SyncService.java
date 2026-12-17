@@ -225,6 +225,24 @@ public class SyncService {
 
     @Transactional
     public SyncMessage.FileDeleted processFileDelete(String path, String deviceId) {
+        return processFileDelete(path, deviceId, null, null);
+    }
+
+    /** @param proof a key holder's signature of the deletion and @param hash the deleted blob's hash, or nulls. */
+    @Transactional
+    public SyncMessage.FileDeleted processFileDelete(String path, String deviceId, String proof, String hash) {
+        // A repeated deletion of a path that is already gone changes nothing: the first
+        // tombstone stands, with its seq and its signature. (A device reports one deletion
+        // twice, from the vault event and from its scan; the second report, unsigned because
+        // the device no longer knows the hash, used to replace the signed tombstone.)
+        if (fileRepository.findById(path).isEmpty()) {
+            var standing = tombstoneRepository.findById(path);
+            if (standing.isPresent()) {
+                Tombstone t = standing.get();
+                return SyncMessage.FileDeleted.builder().path(path).seq(t.getSeq()).deviceId(t.getDeletedBy())
+                        .proof(t.getProof()).hash(t.getDeletedHash()).build();
+            }
+        }
         long seq = nextSeq();
 
         // Disk removal + DB row + empty-parent cleanup all live in FileStorageService —
@@ -241,6 +259,8 @@ public class SyncService {
                 .deletedAt(System.currentTimeMillis())
                 .deletedBy(deviceId)
                 .seq(seq)
+                .proof(hex64(proof))
+                .deletedHash(hex64(hash))
                 .build();
         tombstoneRepository.save(tombstone);
 
@@ -250,6 +270,8 @@ public class SyncService {
                 .path(path)
                 .seq(seq)
                 .deviceId(deviceId)
+                .proof(tombstone.getProof())
+                .hash(tombstone.getDeletedHash())
                 .build();
     }
 
@@ -275,6 +297,8 @@ public class SyncService {
                                 .path(t.getPath())
                                 .deletedAt(t.getDeletedAt())
                                 .seq(t.getSeq())
+                                .proof(t.getProof())
+                                .hash(t.getDeletedHash())
                                 .build())
                         .toList())
                 .build();
@@ -310,6 +334,8 @@ public class SyncService {
                                 .path(t.getPath())
                                 .deletedAt(t.getDeletedAt())
                                 .seq(t.getSeq())
+                                .proof(t.getProof())
+                                .hash(t.getDeletedHash())
                                 .build())
                         .toList())
                 .build();
@@ -328,6 +354,11 @@ public class SyncService {
 
     public void broadcastFileChange(SyncMessage.FileChanged message) {
         messagingTemplate.convertAndSend("/topic/sync", message);
+    }
+
+    /** A proof or a hash is 64 hex characters; anything else is dropped, not stored. */
+    private static String hex64(String value) {
+        return value != null && value.matches("[0-9a-f]{64}") ? value : null;
     }
 
     public void broadcastFileDelete(SyncMessage.FileDeleted message) {
