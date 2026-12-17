@@ -22,6 +22,9 @@ import {
   PendingOperation,
   ConnectionState, TombstoneInfo, VersionStamp } from '../types';
 
+/** Parallel requests when stamping content written before version stamps. */
+const STAMP_CONCURRENCY = 8;
+
 export class SyncManager {
   private app: App;
   private settings: CipherSyncSettings;
@@ -247,24 +250,41 @@ export class SyncManager {
     );
   }
 
+  /** Content the server holds without a version stamp, found by the running full pass. */
+  private unstamped: { path: string; hash: string }[] = [];
+
   /**
    * The server holds exactly what this device has. A valid stamp is remembered; content
-   * without one (written before stamps existed, or by a writer that has none) is stamped in
-   * place, so that from now on an older version of it is refused everywhere.
+   * without one (written before stamps existed, or by a writer that has none) is queued to
+   * be stamped in place, so that from now on an older version of it is refused everywhere.
    */
   private async settleStamp(path: string, serverFile: { hash: string; version?: number; versionMac?: string }): Promise<void> {
     if (!this.cipher) return;
-    if (this.stampIsValid(path, serverFile.hash, serverFile)) {
-      await this.localState.setFileVersion(path, serverFile.version!);
-      return;
-    }
-    try {
-      const stamp = (await this.nextStamp(path, serverFile.hash))!;
-      await this.apiClient.stamp(this.toServerPath(path), serverFile.hash, stamp);
-      await this.localState.setFileVersion(path, stamp.version);
-    } catch (e) {
-      console.warn(`[CipherSync] Could not stamp ${path}; the next full sync tries again:`, e);
-    }
+    if (this.stampIsValid(path, serverFile.hash, serverFile)) await this.localState.setFileVersion(path, serverFile.version!);
+    else this.unstamped.push({ path, hash: serverFile.hash });
+  }
+
+  /** Stamps what {@link settleStamp} queued: a few requests at a time, with the count on screen. */
+  private async stampQueued(): Promise<void> {
+    const queue = this.unstamped;
+    this.unstamped = [];
+    let next = 0;
+    let done = 0;
+    const worker = async (): Promise<void> => {
+      while (next < queue.length) {
+        const { path, hash } = queue[next++];
+        try {
+          const stamp = (await this.nextStamp(path, hash))!;
+          await this.apiClient.stamp(this.toServerPath(path), hash, stamp);
+          await this.localState.setFileVersion(path, stamp.version);
+        } catch (e) {
+          console.warn(`[CipherSync] Could not stamp ${path}; the next full sync tries again:`, e);
+        }
+        done++;
+        if (done % 25 === 0 || done === queue.length) this.status.progress(`Signing versions ${done}/${queue.length}…`);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(STAMP_CONCURRENCY, queue.length) }, worker));
   }
 
   /**
@@ -1159,6 +1179,8 @@ export class SyncManager {
         }
       }
     }
+
+    await this.stampQueued();
 
     console.debug(`[CipherSync] Need to download ${toDownload.length} files`);
 
