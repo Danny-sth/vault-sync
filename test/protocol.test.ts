@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { InMemoryServer } from './harness/InMemoryServer';
 import { TestDevice, offlineDelete, offlineWrite } from './harness/TestDevice';
-import { FileChange } from '../sync/FileWatcher';
+import { FileChange } from '../src/sync/FileWatcher';
 
 /**
  * Протокольные сценарии «два устройства + сервер» на НАСТОЯЩИХ классах плагина

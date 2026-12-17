@@ -13,5 +13,5 @@
     "strictNullChecks": true,
     "lib": ["DOM", "ES2020"]
   },
-  "include": ["**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts"]
 }

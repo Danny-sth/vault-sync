@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { resolveSettings, isUuid } from '../settings';
-import { StompClient } from '../sync/StompClient';
-import { SyncApiClient } from '../sync/SyncApiClient';
-import { DEFAULT_SETTINGS, ServerMessage } from '../types';
+import { resolveSettings, isUuid } from '../src/settings';
+import { StompClient } from '../src/sync/StompClient';
+import { SyncApiClient } from '../src/sync/SyncApiClient';
+import { DEFAULT_SETTINGS, ServerMessage } from '../src/types';
 import { InMemoryServer } from './harness/InMemoryServer';
 import { TestDevice, makeLocalStateStore } from './harness/TestDevice';
 import { makeFsStore } from './harness/FakeApp';

@@ -1,6 +1,6 @@
-import { SyncManager } from '../../sync/SyncManager';
-import { ConflictError } from '../../sync/SyncApiClient';
-import { PendingOperation, ServerMessage, SyncResponse, VaultSyncSettings, DEFAULT_SETTINGS } from '../../types';
+import { SyncManager } from '../../src/sync/SyncManager';
+import { ConflictError } from '../../src/sync/SyncApiClient';
+import { PendingOperation, ServerMessage, SyncResponse, VaultSyncSettings, DEFAULT_SETTINGS } from '../../src/types';
 import { FakeApp, FakeFsStore, makeFsStore, toArrayBuffer } from './FakeApp';
 import { InMemoryServer } from './InMemoryServer';
 

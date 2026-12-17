@@ -1,4 +1,4 @@
-import { FileInfo, ServerMessage, SyncResponse, TombstoneInfo } from '../../types';
+import { FileInfo, ServerMessage, SyncResponse, TombstoneInfo } from '../../src/types';
 
 export interface ServerFile {
   content: Uint8Array;

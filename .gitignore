@@ -6,8 +6,8 @@ bin/
 node_modules/
 
 # Build artifacts
-plugin/main.js
-plugin/main.js.map
+main.js
+main.js.map
 
 # IDE
 .idea/
