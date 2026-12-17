@@ -3,7 +3,7 @@ import { createDecipheriv, createHmac, pbkdf2Sync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as plugin from '../src/crypto/VaultCrypto';
-import * as mirrorModule from '../server/scripts/vault-crypto.mjs';
+import * as mirrorModule from '../local-mcp/vault-crypto.mjs';
 
 /**
  * Known-answer vectors for the encryption format (test/vectors/crypto-v1.json).

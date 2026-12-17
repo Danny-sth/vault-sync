@@ -23,12 +23,37 @@ class VaultMcpToolsTest {
     Path tempDir;
 
     private VaultMcpTools tools;
+    private VaultBlobService blobService;
 
     @BeforeEach
     void setUp() {
         VaultNoteService service = new VaultNoteService(tempDir.toString());
-        VaultBlobService blobService = Mockito.mock(VaultBlobService.class);
+        blobService = Mockito.mock(VaultBlobService.class);
         tools = new VaultMcpTools(service, blobService);
+    }
+
+    @Test
+    void getBlobCarriesTheWritersVersionStamp() throws IOException {
+        Mockito.when(blobService.getBlobBase64("enc")).thenReturn("AAEC");
+        Mockito.when(blobService.stampOf("enc")).thenReturn(new VaultBlobService.Stamp(1797465600000L, "mac"));
+
+        VaultMcpTools.GetBlobResult result = tools.getBlob("enc");
+
+        assertTrue(result.success());
+        assertEquals("AAEC", result.blobBase64());
+        assertEquals(1797465600000L, result.version());
+        assertEquals("mac", result.versionMac());
+    }
+
+    @Test
+    void getBlobOfUnstampedContentCarriesNoStamp() throws IOException {
+        Mockito.when(blobService.getBlobBase64("enc")).thenReturn("AAEC");
+
+        VaultMcpTools.GetBlobResult result = tools.getBlob("enc");
+
+        assertTrue(result.success());
+        assertNull(result.version());
+        assertNull(result.versionMac());
     }
 
     @Test

@@ -24,13 +24,23 @@ jobs:
       - run: npm run build
       - name: Check that the tag matches the manifest version
         run: test "$(node -p "require('./manifest.json').version")" = "$GITHUB_REF_NAME"
+      - name: Pack the MCP bridge
+        run: |
+          test "$(node -p "require('./local-mcp/package.json').version")" = "$GITHUB_REF_NAME"
+          cp LICENSE local-mcp/
+          cd local-mcp
+          npm ci
+          node index.mjs --version
+          npm pack
+          mv "cipher-sync-mcp-$GITHUB_REF_NAME.tgz" ../cipher-sync-mcp.tgz
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             main.js
             manifest.json
             styles.css
+            cipher-sync-mcp.tgz
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css cipher-sync-mcp.tgz --title "$GITHUB_REF_NAME" --generate-notes

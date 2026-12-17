@@ -42,6 +42,17 @@ public class VaultBlobService {
         return Base64.getEncoder().encodeToString(bytes);
     }
 
+    /** The writer's version stamp of a path, or null where the stored content carries none. */
+    public Stamp stampOf(String path) {
+        var info = fileStorageService.getFileInfo(path);
+        if (info == null || info.getStampVersion() == null || info.getStampMac() == null) return null;
+        return new Stamp(info.getStampVersion(), info.getStampMac());
+    }
+
+    /** See FileRecord#stampVersion. */
+    public record Stamp(long version, String mac) {
+    }
+
     /**
      * Store an encrypted blob (base64) at a path and broadcast the change, exactly like a
      * device upload. The server stays zero-knowledge — it never decrypts; the caller (e.g.

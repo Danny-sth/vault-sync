@@ -8,7 +8,7 @@
 // Skips sync-excluded dirs and structural marker files so it touches only real content.
 import { readdirSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { deriveKey, encryptBlob, decryptBlob, isBlob } from './vault-crypto.mjs';
+import { deriveKey, encryptBlob, decryptBlob, isBlob } from '../../local-mcp/vault-crypto.mjs';
 
 const EXCLUDED_DIRS = new Set(['.git', '.idea', '.smart-env', 'node_modules', '.vault-sync-versions', '.trash']);
 const EXCLUDED_NAMES = new Set(['.DS_Store', 'Thumbs.db', '.folder-marker']);

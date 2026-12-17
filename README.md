@@ -5,11 +5,17 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Real-time sync for [Obsidian](https://obsidian.md) through a server you run yourself, with
-end-to-end encryption of both file content **and file names**.
+end-to-end encryption of both file content **and file names**, and access to the vault for
+your AI agents.
 
 Edit a note on your laptop and it is on your phone a moment later. The server in the middle
 only ever stores ciphertext: it cannot read your notes, and it cannot even see what they are
 called.
+
+The same server is where your agents reach the vault. Claude Code, OpenClaw, Hermes or any
+other agent that speaks [MCP](https://modelcontextprotocol.io) can read, search and edit your
+notes from anywhere, at any hour, with Obsidian closed on every device. Decryption happens
+next to the agent, so the server still sees nothing. [How to connect an agent](#give-ai-agents-access-to-the-vault).
 
 ![A line typed on the laptop appears on the phone, and a checkbox ticked on the phone appears on the laptop](docs/screenshots/demo.gif)
 
@@ -20,6 +26,7 @@ called.
 - **Real-time, both ways.** Changes travel over a WebSocket as you make them, on desktop and mobile.
 - **End-to-end encrypted.** AES-256-GCM on the device, before upload. Content, file names and folder names.
 - **Zero-knowledge server.** The key is derived on your devices and never sent anywhere.
+- **Open to your AI agents.** An MCP server gives Claude Code, OpenClaw, Hermes and other agents the notes: read, search, write, edit. It works against the sync server, so Obsidian does not have to be running, and the server still sees only ciphertext.
 - **Works offline.** Edits and deletions made offline are queued and pushed when the connection returns.
 - **No silent overwrites.** When two devices change the same file, the losing version is kept as a `(conflict …)` copy.
 - **Safe deletions.** A file is removed only when the server recorded its deletion. A file that is merely missing is never treated as deleted.
@@ -124,6 +131,7 @@ Run the **Connect** command. The status bar shows 🟢 when the device is connec
   it has already seen, or that has no signature where there was one, keeps your copy and tells
   you. **Full sync and accept refused versions** takes such content when the change is yours.
   Update the plugin on all devices together: a device still on 3.4 writes without signatures.
+  The MCP bridge holds an agent to the same rule: it does not hand over rolled back content.
 - **A lost or replaced server database deletes nothing.** The server database carries an
   identity. A device that meets another one forgets what it knew about the old server and
   uploads its files again, instead of reading "the server has no such file" as "deleted".
@@ -171,17 +179,113 @@ Everything in the vault, including the configuration folder, except:
 - this plugin's own folder. The plugin never updates itself, and its settings hold your token and passphrase;
 - the trash (`.trash`), `.git`, `node_modules` and temporary files.
 
-## Bonus: your vault as an MCP server
+## Give AI agents access to the vault
 
-The server also exposes the encrypted vault over the
-[Model Context Protocol](https://modelcontextprotocol.io), behind its own token. The bridge in
-[`local-mcp/`](local-mcp) runs on your computer, holds the key, and gives an AI assistant
-tools to read, search, write and edit notes. Decryption happens on your machine. The server
-still sees only ciphertext.
+Most ways to connect an agent to Obsidian need Obsidian running on the same computer, or a
+folder of plaintext notes on the machine where the agent lives. Here the vault is already on
+your server, encrypted, and reachable at any time, so an agent connects to the server.
 
-The bridge needs `VAULT_MCP_URL` (the address of the server's `/mcp` endpoint), the MCP token in
-`~/.config/vault-sync/mcp-token`, and the passphrase and salt in `~/.config/vault-sync/key.txt`
-as `VAULT_PASSPHRASE=` and `VAULT_SALT_B64=` lines.
+```
+agent  ──MCP, stdio──▶  cipher-sync-mcp  ──MCP, HTTPS: ciphertext only──▶  your server
+(Claude Code,           holds the vault key,                               stores blobs,
+ OpenClaw, Hermes…)     encrypts and decrypts                              never decrypts
+```
+
+`cipher-sync-mcp` is a small MCP server that the agent starts next to itself. It holds the
+vault key, shows the agent real paths and plaintext, and talks to the sync server only in
+encrypted names and blobs. What the agent writes arrives on your devices like an edit from
+another device of yours; what you write on a device the agent can read a moment later.
+
+### Connect an agent
+
+You need [Node.js](https://nodejs.org) 20 or newer where the agent runs, and four values:
+
+| Setting | Value |
+|---|---|
+| `VAULT_MCP_URL` | `https://your-domain/mcp`, the server's MCP endpoint |
+| `VAULT_MCP_TOKEN` | `VAULT_SYNC_MCP_TOKEN` from the server's `.env` |
+| `VAULT_PASSPHRASE` | The passphrase from the plugin's settings |
+| `VAULT_SALT_B64` | The salt from the plugin's settings |
+
+Check them before touching the agent:
+
+```bash
+VAULT_MCP_URL=https://your-domain/mcp VAULT_MCP_TOKEN=... VAULT_PASSPHRASE=... VAULT_SALT_B64=... \
+  npx -y https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz --check
+```
+
+It answers `Connected to your-domain. The key opens 1153 of 1153 file names.`, or says what is
+wrong: the address, the token or the key.
+
+Then register the server with the agent. In Claude Code:
+
+```bash
+claude mcp add vault \
+  -e VAULT_MCP_URL=https://your-domain/mcp -e VAULT_MCP_TOKEN=... \
+  -e VAULT_PASSPHRASE=... -e VAULT_SALT_B64=... \
+  -- npx -y https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz
+```
+
+In any other agent that takes MCP servers as a command with environment variables (Claude
+Desktop, Cursor, OpenClaw, Hermes and others), give it the same command in the agent's own
+configuration format:
+
+```json
+{
+  "mcpServers": {
+    "vault": {
+      "command": "npx",
+      "args": ["-y", "https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz"],
+      "env": {
+        "VAULT_MCP_URL": "https://your-domain/mcp",
+        "VAULT_MCP_TOKEN": "...",
+        "VAULT_PASSPHRASE": "...",
+        "VAULT_SALT_B64": "..."
+      }
+    }
+  }
+}
+```
+
+To keep the secrets out of the agent's configuration, put them in files instead, readable by
+you alone (`chmod 600`; the bridge refuses a file that other users can read):
+
+| File in `~/.config/vault-sync/` | Content |
+|---|---|
+| `mcp-url` | The address of the MCP endpoint |
+| `mcp-token` | The MCP token |
+| `key.txt` | Two lines: `VAULT_PASSPHRASE=...` and `VAULT_SALT_B64=...` |
+
+### What the agent can do
+
+| Tool | What it does |
+|---|---|
+| `vault_list` | Lists note paths, by folder prefix, or only those changed since a moment |
+| `vault_search` | Searches notes by words, ignoring case, accents and Latin or Cyrillic spelling |
+| `vault_read` | Reads a note |
+| `vault_write` | Creates or overwrites a note |
+| `vault_edit` | Replaces an exact fragment and leaves the rest of the note untouched |
+| `vault_append` | Adds text to the end of a note |
+| `vault_delete` | Deletes a note |
+| `vault_read_file`, `vault_write_file` | Read and write attachments (images, PDF) as base64 |
+
+### What it cannot do, and what to keep in mind
+
+- **The server learns nothing new.** It sees the same encrypted names and blobs as from a
+  device. Search runs next to the agent, over notes it downloads and decrypts there.
+- **An agent's writes are signed like a device's.** Every write carries a version number
+  signed with the vault key and every deletion a proof, so your devices accept them as your
+  own and the deletion valve does not hold them back.
+- **A server cannot feed an agent old or forged notes.** The bridge remembers the highest
+  version of each note it has seen (in `~/.local/state/cipher-sync-mcp/`) and refuses content
+  that is older, unsigned where a signature was, or signed with another key. If you restore
+  the server from a backup on purpose, delete that folder.
+- **The configuration folder is read-only.** An agent cannot write to `.obsidian/`, so it
+  cannot plant plugin code or change settings that Obsidian would trust.
+- **The key lives where the bridge runs.** That machine can read the whole vault, so run the
+  bridge on a machine you trust as much as your own devices. The notes an agent reads also
+  go to the model behind it: that is the point of connecting one, and it is your choice which.
+- **Keep the server at least as new as the bridge.** The bridge needs server 3.6.0 or newer.
 
 ## Repository layout
 
@@ -190,7 +294,7 @@ as `VAULT_PASSPHRASE=` and `VAULT_SALT_B64=` lines.
 | `src/`, `manifest.json` | The Obsidian plugin (TypeScript) |
 | `test/` | Protocol test bench: real sync classes against an in-memory server |
 | `server/` | The sync server (Java 21, Spring Boot, embedded H2) |
-| `local-mcp/` | MCP bridge that decrypts on your computer |
+| `local-mcp/` | `cipher-sync-mcp`: the MCP server that gives AI agents the vault |
 | `deploy/` | Scripts for running the server as a systemd service on Debian or Ubuntu |
 | `docs/` | [Encryption design](docs/encryption-design.md) |
 

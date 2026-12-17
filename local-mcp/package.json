@@ -1,15 +1,38 @@
 {
-  "name": "local-mcp",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "name": "cipher-sync-mcp",
+  "version": "3.6.0",
+  "description": "MCP server that gives AI agents the notes of an end-to-end encrypted Cipher Sync (Obsidian) vault. Decrypts next to the agent; the sync server sees only ciphertext.",
+  "type": "module",
+  "bin": {
+    "cipher-sync-mcp": "index.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
+  "files": [
+    "index.mjs",
+    "config.mjs",
+    "vault.mjs",
+    "vault-crypto.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "obsidian",
+    "cipher-sync",
+    "end-to-end-encryption",
+    "ai-agents"
+  ],
+  "author": "Denis Kudinov",
+  "license": "MIT",
+  "homepage": "https://github.com/Danny-sth/cipher-sync#give-ai-agents-access-to-the-vault",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Danny-sth/cipher-sync.git",
+    "directory": "local-mcp"
+  },
+  "bugs": "https://github.com/Danny-sth/cipher-sync/issues",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "zod": "^4.4.3"

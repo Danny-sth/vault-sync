@@ -3,7 +3,7 @@
 // Crypto (encrypt/decrypt path & blob) stays in vault-crypto.mjs; callers import that directly.
 import { readFileSync, existsSync } from 'node:fs';
 import http from 'node:http';
-import { deriveKey } from './vault-crypto.mjs';
+import { deriveKey } from '../../local-mcp/vault-crypto.mjs';
 
 /** Derive the vault key from env (VAULT_PASSPHRASE/VAULT_SALT_B64) or /root/vault-sync-key.txt. */
 export function loadKey() {

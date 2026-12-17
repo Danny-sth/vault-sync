@@ -7,7 +7,7 @@
 //   VAULT_PASSPHRASE=.. VAULT_SALT_B64=.. node encrypt-paths.mjs <vaultDir> [--dry-run]
 import { readdirSync, statSync, renameSync, mkdirSync, rmdirSync } from 'node:fs';
 import { join, relative, dirname, sep } from 'node:path';
-import { deriveKey, encryptPath, decryptPath } from './vault-crypto.mjs';
+import { deriveKey, encryptPath, decryptPath } from '../../local-mcp/vault-crypto.mjs';
 
 const EXCLUDED_DIRS = new Set(['.git', '.idea', '.smart-env', 'node_modules', '.vault-sync-versions', '.vault-sync-uploads', '.trash']);
 const EXCLUDED_NAMES = new Set(['.DS_Store', 'Thumbs.db', '.folder-marker']);

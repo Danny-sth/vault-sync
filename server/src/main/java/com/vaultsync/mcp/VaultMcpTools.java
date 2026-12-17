@@ -72,23 +72,25 @@ public class VaultMcpTools {
      * Fetch the raw encrypted blob for a path (base64). The server never decrypts — the
      * caller decrypts locally with the vault key. Use for zero-knowledge reads.
      */
-    @Tool(name = "get_blob", description = "Fetch the raw end-to-end-encrypted blob for a vault path, base64-encoded. The server stores and returns ciphertext only; decrypt it locally with the vault key.")
+    @Tool(name = "get_blob", description = "Fetch the raw end-to-end-encrypted blob for a vault path, base64-encoded, with the writer's version stamp (version, versionMac) where there is one. The server stores and returns ciphertext only; decrypt it locally with the vault key.")
     public GetBlobResult getBlob(
             @ToolParam(description = "Encrypted vault path to the file") String path) {
         log.info("MCP tool called: get_blob(path={})", path);
 
         if (path == null || path.isBlank()) {
-            return new GetBlobResult(false, null, null, "Path is required");
+            return new GetBlobResult(false, null, null, null, null, "Path is required");
         }
 
         try {
             String blobBase64 = blobService.getBlobBase64(path);
-            return new GetBlobResult(true, path, blobBase64, null);
+            VaultBlobService.Stamp stamp = blobService.stampOf(path);
+            return new GetBlobResult(true, path, blobBase64,
+                    stamp == null ? null : stamp.version(), stamp == null ? null : stamp.mac(), null);
         } catch (java.nio.file.NoSuchFileException e) {
-            return new GetBlobResult(false, path, null, "Blob not found: " + path);
+            return new GetBlobResult(false, path, null, null, null, "Blob not found: " + path);
         } catch (IOException e) {
             log.warn("Failed to read blob {}: {}", path, e.getMessage());
-            return new GetBlobResult(false, path, null, "Failed to read blob: " + e.getMessage());
+            return new GetBlobResult(false, path, null, null, null, "Failed to read blob: " + e.getMessage());
         }
     }
 
@@ -152,7 +154,7 @@ public class VaultMcpTools {
         }
     }
 
-    public record GetBlobResult(boolean success, String path, String blobBase64, String error) {
+    public record GetBlobResult(boolean success, String path, String blobBase64, Long version, String versionMac, String error) {
     }
 
     public record PutBlobResult(boolean success, String path, long seq, String error) {

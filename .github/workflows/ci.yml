@@ -22,6 +22,22 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  mcp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: local-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: local-mcp/package-lock.json
+      - run: npm ci
+      - run: node index.mjs --version
+      - run: npm pack --dry-run
+
   server:
     runs-on: ubuntu-latest
     defaults:

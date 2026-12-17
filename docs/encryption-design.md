@@ -68,5 +68,5 @@ passphrase and salt on every device.
 
 - Plugin: [`src/crypto/`](../src/crypto), built on the audited
   [noble](https://paulmillr.com/noble/) libraries.
-- Server-side tools and the MCP bridge: [`server/scripts/vault-crypto.mjs`](../server/scripts/vault-crypto.mjs),
+- The MCP bridge and server-side tools: [`local-mcp/vault-crypto.mjs`](../local-mcp/vault-crypto.mjs),
   a mirror of the plugin's module.

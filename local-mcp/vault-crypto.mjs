@@ -1,4 +1,4 @@
-// Pure node:crypto implementation, byte-compatible with src/crypto/VaultCrypto.ts.
+// The vault's encryption in pure node:crypto, byte-compatible with src/crypto/VaultCrypto.ts.
 // Blob layout: MAGIC('VSE') | VERSION(1) | NONCE(12) | CIPHERTEXT+TAG(16).
 // Convergent: nonce = HMAC-SHA256(key, VERSION | pathLen(4 LE) | path | plain)[0:12].
 // KDF: PBKDF2-HMAC-SHA256, 600000 iterations, 32-byte key. AAD = path.
