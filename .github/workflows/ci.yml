@@ -34,4 +34,4 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-      - run: ./mvnw --batch-mode verify
+      - run: mvn --batch-mode verify
