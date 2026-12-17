@@ -683,6 +683,53 @@ describe('двойная загрузка (17.12.2026: телефон слал �
     expect(server.livePaths()).toEqual(['note.md']);
     a.stop();
   });
+
+  it('второе событие об удалении файла не шлёт удаление ещё раз', async () => {
+    const a = await bootDevice('A');
+    await a.writeLocal('note.md', 'once');
+    await a.scan();
+
+    const api = (a.sm as unknown as { apiClient: { delete(...args: unknown[]): Promise<number> } }).apiClient;
+    const real = api.delete.bind(api);
+    let deletes = 0;
+    api.delete = async (...args: unknown[]) => {
+      deletes++;
+      await new Promise((r) => setTimeout(r, 20));
+      return real(...args);
+    };
+
+    await a.deleteLocal('note.md');
+    a.sm.queueFileDelete('note.md'); // событие удаления → первый запрос
+    await new Promise((r) => setTimeout(r, 10));
+    a.sm.queueFileDelete('note.md'); // опрос диска замечает ту же пропажу, запрос ещё в пути
+    await new Promise((r) => setTimeout(r, 60));
+    a.sm.queueFileDelete('note.md'); // и ещё раз, когда запрос уже завершён
+    await new Promise((r) => setTimeout(r, 40));
+
+    expect(deletes).toBe(1);
+    expect(server.livePaths()).toEqual([]);
+    a.stop();
+  });
+
+  it('удаление файла, загрузка которого ещё в пути, доходит до сервера', async () => {
+    const a = await bootDevice('A');
+    const api = (a.sm as unknown as { apiClient: { upload(...args: unknown[]): Promise<number> } }).apiClient;
+    const real = api.upload.bind(api);
+    api.upload = async (...args: unknown[]) => {
+      await new Promise((r) => setTimeout(r, 30));
+      return real(...args);
+    };
+
+    await a.writeLocal('note.md', 'short-lived');
+    a.sm.queueUploadByPath('note.md');
+    await new Promise((r) => setTimeout(r, 10));
+    await a.deleteLocal('note.md');
+    void (a.sm as unknown as { deleteFile(path: string): Promise<void> }).deleteFile('note.md');
+    await new Promise((r) => setTimeout(r, 100));
+
+    expect(server.livePaths()).toEqual([]);
+    a.stop();
+  });
 });
 
 describe('защита от отката (17.12.2026: сервер не может выдать старую версию за текущую)', () => {

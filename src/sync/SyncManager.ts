@@ -696,8 +696,15 @@ export class SyncManager {
     }
   }
 
-  private async deleteFile(path: string): Promise<void> {
+  private deleteFile(path: string): Promise<void> {
+    return this.inTurn(path, () => this.deleteNow(path));
+  }
+
+  private async deleteNow(path: string): Promise<void> {
     try {
+      // Nothing of this path was synced from here, or its deletion has already been sent
+      // (the vault event and the disk poll both report a removed file): nothing to delete.
+      if (!(await this.localState.getFileHash(path))) return;
       if (!this.isConnected()) {
         await this.queuePendingOperation('delete', path);
         return;
@@ -1443,24 +1450,29 @@ export class SyncManager {
     new BrandNotice(BRAND, 'warning', `Conflict on ${path.split('/').pop()}: kept your copy.`);
   }
 
-  /** Uploads under way, by path: a second one for the same path waits for the first. */
-  private readonly uploading = new Map<string, Promise<void>>();
+  /** Uploads and deletions under way, by path: the next one for the same path waits its turn. */
+  private readonly inFlight = new Map<string, Promise<void>>();
 
   /**
-   * One upload of a path at a time. A second notice of the same change (the vault event and
-   * the disk poll both see a new file) used to start while the first upload was still on its
-   * way, before its hash was recorded, and sent the same content again. Now it runs after
-   * the first and finds nothing left to send.
+   * One upload or deletion of a path at a time. A second notice of the same change (the vault
+   * event and the disk poll both see it) used to start while the first request was still on
+   * its way, before its result was recorded, and sent the same thing again. Now it runs after
+   * the first and finds nothing left to send. A deletion likewise waits for an upload of the
+   * same path, so it deletes what that upload has put on the server.
    */
-  private uploadByPath(path: string): Promise<void> {
-    const previous = this.uploading.get(path) ?? Promise.resolve();
-    // A failure of the previous upload is its caller's to handle; this one runs either way.
-    const run = previous.catch(() => undefined).then(() => this.uploadNow(path));
-    this.uploading.set(path, run);
+  private inTurn(path: string, task: () => Promise<void>): Promise<void> {
+    const previous = this.inFlight.get(path) ?? Promise.resolve();
+    // A failure of the previous request is its caller's to handle; this one runs either way.
+    const run = previous.catch(() => undefined).then(task);
+    this.inFlight.set(path, run);
     void run.finally(() => {
-      if (this.uploading.get(path) === run) this.uploading.delete(path);
+      if (this.inFlight.get(path) === run) this.inFlight.delete(path);
     });
     return run;
+  }
+
+  private uploadByPath(path: string): Promise<void> {
+    return this.inTurn(path, () => this.uploadNow(path));
   }
 
   private async uploadNow(path: string): Promise<void> {
