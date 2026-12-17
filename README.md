@@ -28,6 +28,14 @@ called.
 |---|---|
 | ![A synced vault](docs/screenshots/vault.png) | ![Settings](docs/screenshots/settings.png) |
 
+On mobile:
+
+<p>
+  <img src="docs/screenshots/mobile-note.png" width="240" alt="A synced note on mobile">
+  <img src="docs/screenshots/mobile-files.png" width="240" alt="The synced vault on mobile">
+  <img src="docs/screenshots/mobile-settings.png" width="240" alt="Plugin settings on mobile">
+</p>
+
 ## What you need to know before installing
 
 Obsidian asks plugin authors to be explicit about the following.
