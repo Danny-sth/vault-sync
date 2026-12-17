@@ -43,4 +43,14 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css cipher-sync-mcp.tgz --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css --title "$GITHUB_REF_NAME" --generate-notes
+      # The bridge has a release of its own with a fixed address: a plugin release holds the
+      # plugin's three files and nothing else.
+      - name: Publish the MCP bridge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="cipher-sync-mcp $GITHUB_REF_NAME, released together with the plugin. Install: npm install -g ./cipher-sync-mcp.tgz. See the README."
+          gh release view mcp >/dev/null 2>&1 || gh release create mcp --title "cipher-sync-mcp" --notes "$notes" --latest=false
+          gh release upload mcp cipher-sync-mcp.tgz --clobber
+          gh release edit mcp --notes "$notes" --latest=false

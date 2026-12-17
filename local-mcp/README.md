@@ -9,7 +9,7 @@ and plaintext, and talks to your sync server only in encrypted names and blobs. 
 not have to be running anywhere, and the server never sees a note.
 
 ```bash
-curl -fsSLO https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz
+curl -fsSLO https://github.com/Danny-sth/cipher-sync/releases/download/mcp/cipher-sync-mcp.tgz
 npm install -g ./cipher-sync-mcp.tgz
 
 VAULT_MCP_URL=https://your-domain/mcp VAULT_MCP_TOKEN=... VAULT_PASSPHRASE=... VAULT_SALT_B64=... \

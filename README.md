@@ -207,10 +207,10 @@ You need [Node.js](https://nodejs.org) 20 or newer where the agent runs, and fou
 | `VAULT_PASSPHRASE` | The passphrase from the plugin's settings |
 | `VAULT_SALT_B64` | The salt from the plugin's settings |
 
-Install the bridge from the latest release:
+Install the bridge from its release:
 
 ```bash
-curl -fsSLO https://github.com/Danny-sth/cipher-sync/releases/latest/download/cipher-sync-mcp.tgz
+curl -fsSLO https://github.com/Danny-sth/cipher-sync/releases/download/mcp/cipher-sync-mcp.tgz
 npm install -g ./cipher-sync-mcp.tgz
 ```
 
