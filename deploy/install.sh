@@ -18,6 +18,7 @@ OPT=/opt/vault-sync
 VAULT=/opt/obsidian-vault
 PORT=8444
 RESTORE="" ; RESTORE_FROM=""
+ARGS=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
     --restore) RESTORE="$2"; shift 2 ;;
@@ -47,7 +48,10 @@ command -v node >/dev/null && need=("${need[@]/nodejs}")
 if [ -n "$(echo "${need[@]:-}" | tr -d ' ')" ]; then apt-get update -qq && apt-get install -y -qq ${need[@]}; fi
 
 log "code (git pull)"
+SELF_BEFORE="$(sha256sum "$0" | cut -d' ' -f1)"
 git -C "$REPO" pull --ff-only -q || echo "git pull skipped (no access to origin, or local changes)"
+# The pull may have changed this very script, and bash would go on with the old text.
+if [ "$(sha256sum "$0" | cut -d' ' -f1)" != "$SELF_BEFORE" ]; then exec "$0" ${ARGS[@]+"${ARGS[@]}"}; fi
 
 log "build the jar"
 ( cd "$REPO/server" && mvn -q -DskipTests clean package )
