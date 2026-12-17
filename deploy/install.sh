@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Развёртывание vault-sync на сервере ОДНОЙ командой (новый сервер или повторный деплой — идемпотентно).
 #
-#   git clone https://github.com/Danny-sth/vault-sync.git /root/vault-sync
+#   git clone https://github.com/Danny-sth/cipher-sync.git /root/vault-sync
 #   cp /путь/к/.env /root/vault-sync/deploy/.env        # единственный секрет вне git (копия — вольт Coding/Vault Sync/Creds)
 #   /root/vault-sync/deploy/install.sh [--restore FILE.tar.gz | --restore-from root@OLD_HOST]
 #

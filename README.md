@@ -1,7 +1,7 @@
 # Cipher Sync (vault-sync)
 
-[![CI](https://github.com/Danny-sth/vault-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/Danny-sth/vault-sync/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Danny-sth/vault-sync)](https://github.com/Danny-sth/vault-sync/releases/latest)
+[![CI](https://github.com/Danny-sth/cipher-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/Danny-sth/cipher-sync/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Danny-sth/cipher-sync)](https://github.com/Danny-sth/cipher-sync/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Real-time sync for [Obsidian](https://obsidian.md) through a server you run yourself, with
@@ -43,8 +43,8 @@ Obsidian asks plugin authors to be explicit about the following.
 You need a machine that your devices can reach, with Docker installed.
 
 ```bash
-git clone https://github.com/Danny-sth/vault-sync.git
-cd vault-sync
+git clone https://github.com/Danny-sth/cipher-sync.git
+cd cipher-sync
 cp .env.example .env
 ```
 
