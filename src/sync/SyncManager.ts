@@ -1443,7 +1443,27 @@ export class SyncManager {
     new BrandNotice(BRAND, 'warning', `Conflict on ${path.split('/').pop()}: kept your copy.`);
   }
 
-  private async uploadByPath(path: string): Promise<void> {
+  /** Uploads under way, by path: a second one for the same path waits for the first. */
+  private readonly uploading = new Map<string, Promise<void>>();
+
+  /**
+   * One upload of a path at a time. A second notice of the same change (the vault event and
+   * the disk poll both see a new file) used to start while the first upload was still on its
+   * way, before its hash was recorded, and sent the same content again. Now it runs after
+   * the first and finds nothing left to send.
+   */
+  private uploadByPath(path: string): Promise<void> {
+    const previous = this.uploading.get(path) ?? Promise.resolve();
+    // A failure of the previous upload is its caller's to handle; this one runs either way.
+    const run = previous.catch(() => undefined).then(() => this.uploadNow(path));
+    this.uploading.set(path, run);
+    void run.finally(() => {
+      if (this.uploading.get(path) === run) this.uploading.delete(path);
+    });
+    return run;
+  }
+
+  private async uploadNow(path: string): Promise<void> {
     try {
       if (!this.isConnected()) {
         // Only queue when there is actually something to send.

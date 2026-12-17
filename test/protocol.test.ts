@@ -659,6 +659,32 @@ describe('подписанные удаления (17.12.2026: удаление 
   });
 });
 
+describe('двойная загрузка (17.12.2026: телефон слал одно содержимое дважды)', () => {
+  it('второе событие о файле, пришедшее пока первая загрузка в пути, не грузит его ещё раз', async () => {
+    const a = await bootDevice('A');
+
+    // Медленная сеть телефона: загрузка идёт дольше, чем дебаунс следующего события.
+    const api = (a.sm as unknown as { apiClient: { upload(...args: unknown[]): Promise<number> } }).apiClient;
+    const real = api.upload.bind(api);
+    let uploads = 0;
+    api.upload = async (...args: unknown[]) => {
+      uploads++;
+      await new Promise((r) => setTimeout(r, 20));
+      return real(...args);
+    };
+
+    await a.writeLocal('note.md', 'once');
+    a.sm.queueUploadByPath('note.md'); // событие создания → первая загрузка
+    await new Promise((r) => setTimeout(r, 10));
+    a.sm.queueUploadByPath('note.md'); // опрос диска замечает тот же файл
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(uploads).toBe(1);
+    expect(server.livePaths()).toEqual(['note.md']);
+    a.stop();
+  });
+});
+
 describe('защита от отката (17.12.2026: сервер не может выдать старую версию за текущую)', () => {
   const KEY = { passphrase: 'correct horse battery staple', saltB64: 'c2FsdHNhbHRzYWx0c2FsdA==' };
 
