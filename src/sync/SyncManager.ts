@@ -1296,7 +1296,9 @@ export class SyncManager {
     const sameAsServer = serverContent
       && (await this.serverHash(path, serverContent.content)) === (await this.serverHash(path, localContent));
 
-    if (localContent.byteLength > 0 && !sameAsServer) {
+    // Configuration files are written by the app, not by the user: a conflict copy there
+    // is noise that then syncs to every device.
+    if (localContent.byteLength > 0 && !sameAsServer && !SyncFilter.isConfigPath(path)) {
       const dot = path.lastIndexOf('.');
       const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
       const suffix = ` (conflict ${this.settings.deviceId} ${stamp})`;

@@ -1,7 +1,7 @@
 {
   "id": "cipher-sync",
   "name": "Cipher Sync",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "minAppVersion": "1.5.1",
   "description": "Sync your vault across devices in real time through your own server, with optional end-to-end encryption.",
   "author": "Denis Kudinov",

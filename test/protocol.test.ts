@@ -396,3 +396,27 @@ describe('устаревшая выгрузка файла без базы (ба
     }
   }
 });
+
+describe('конфликт выгрузки файла настроек', () => {
+  // Файлы папки настроек пишет приложение, а не человек: conflict-копия там — мусор,
+  // который разъезжается синком (2026-12-16: копии community-plugins.json на всех устройствах).
+  it('принимается серверная версия, conflict-копия не создаётся', async () => {
+    const path = '.obsidian/community-plugins.json';
+    const phone = await bootDevice('phone');
+    const desktop = await bootDevice('desktop');
+    phone.stomp.disconnect();
+    await phone.writeLocal(path, '["old-plugin"]');
+
+    await desktop.writeLocal(path, '["new-plugin"]');
+    await desktop.scan();
+
+    phone.stomp.goOnline();
+    await phone.scan();
+    await phone.connectAndSync();
+
+    expect(await phone.readLocal(path)).toBe('["new-plugin"]');
+    expect(phone.localPaths().filter(p => p.includes('(conflict'))).toEqual([]);
+    expect(new TextDecoder().decode(server.files.get(path)!.content)).toBe('["new-plugin"]');
+    phone.stop(); desktop.stop();
+  });
+});
