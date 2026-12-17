@@ -1,5 +1,5 @@
 import { requestUrl } from 'obsidian';
-import { CipherSyncSettings, SignedDeletion } from '../types';
+import { CipherSyncSettings, SignedDeletion, VersionStamp } from '../types';
 
 /**
  * Thrown when the server rejects an upload (HTTP 409) because this device was
@@ -69,6 +69,7 @@ export class SyncApiClient {
     mtime: number,
     baseHash = '',
     baseSeq = 0,
+    stamp?: VersionStamp,
   ): Promise<number> {
     // Stream the encrypted blob to the server in ordered binary chunks — no base64,
     // no whole-file body. base64-in-JSON inflated big files ~6x into one giant string
@@ -115,6 +116,7 @@ export class SyncApiClient {
         'X-Mtime': String(mtime),
         'X-Base-Hash': baseHash,
         'X-Base-Seq': String(baseSeq),
+        ...stampHeaders(stamp),
       },
       throw: false,
     });
@@ -134,7 +136,7 @@ export class SyncApiClient {
    *   (the path was already deleted upstream — a benign race, not an error). Any other
    *   non-200 status throws so the caller can retry.
    */
-  async download(path: string): Promise<{ content: ArrayBuffer; hash: string } | null> {
+  async download(path: string): Promise<{ content: ArrayBuffer; hash: string; stamp?: VersionStamp } | null> {
     const encodedPath = this.encodePathForUrl(path);
     const url = `${this.baseUrl}/api/download/${encodedPath}`;
 
@@ -155,10 +157,30 @@ export class SyncApiClient {
 
     const hash = response.headers['x-file-hash'] || response.headers['X-File-Hash'] || '';
 
+    const header = (name: string): string | undefined => response.headers[name] ?? response.headers[name.toLowerCase()];
+    const version = Number(header('X-File-Version'));
+    const mac = header('X-File-Version-Mac');
+
     return {
       content: response.arrayBuffer,
       hash,
+      stamp: version > 0 && mac ? { version, mac } : undefined,
     };
+  }
+
+  /**
+   * Attaches a version stamp to content the server already holds, without sending it again.
+   * The server applies it only while the path still has that hash.
+   */
+  async stamp(path: string, hash: string, stamp: VersionStamp): Promise<void> {
+    const response = await requestUrl({
+      url: `${this.baseUrl}/api/stamp`,
+      method: 'POST',
+      headers: { ...this.headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, hash, version: stamp.version, versionMac: stamp.mac }),
+      throw: false,
+    });
+    if (response.status !== 200) throw new Error(`Stamp failed: ${response.status}`);
   }
 
   /**
@@ -183,4 +205,8 @@ export class SyncApiClient {
     return (response.json as { seq?: number } | null)?.seq ?? 0;
   }
 
+}
+
+function stampHeaders(stamp: VersionStamp | undefined): Record<string, string> {
+  return stamp ? { 'X-Version': String(stamp.version), 'X-Version-Mac': stamp.mac } : {};
 }

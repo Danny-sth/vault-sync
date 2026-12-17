@@ -17,7 +17,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createHash } from 'node:crypto';
-import { deriveKey, encryptBlob, decryptBlob, encryptPath, decryptPath, deletionProof } from '../server/scripts/vault-crypto.mjs';
+import { deriveKey, encryptBlob, decryptBlob, encryptPath, decryptPath, deletionProof, versionMac } from '../server/scripts/vault-crypto.mjs';
 
 const CONFIG_DIR = join(homedir(), '.config', 'vault-sync');
 const UPSTREAM_URL = process.env.VAULT_MCP_URL;
@@ -135,14 +135,32 @@ server.registerTool('vault_read', {
   return text(decryptBlob(key, real, Buffer.from(r.blobBase64, 'base64')).toString('utf8'));
 });
 
+/**
+ * Stores a blob with a version stamp (see versionMac): devices refuse content whose stamp is
+ * missing or not above the version they have seen. The server answers "stale version N" when
+ * the path is already at N or higher — then the stamp is made again above N.
+ */
+async function putBlob(real, blob) {
+  const path = encryptPath(key, real);
+  const hash = createHash('sha256').update(blob).digest('hex');
+  let version = Date.now();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await call('put_blob', { path, blobBase64: blob.toString('base64'), version, versionMac: versionMac(key, path, hash, version) });
+    if (r.success) return;
+    const stale = /^stale version (\d+)$/.exec(r.error || '');
+    if (!stale) throw new Error('write failed: ' + (r.error || 'unknown'));
+    version = Number(stale[1]) + 1;
+  }
+  throw new Error('write failed: the version kept moving');
+}
+
 server.registerTool('vault_write', {
   description: 'Write (create or overwrite) a note in the Obsidian vault. Content is encrypted locally before upload and syncs to all devices.',
   inputSchema: { path: z.string(), content: z.string() },
 }, async ({ path, content }) => {
   const real = checkWritablePath(path);
   const blob = encryptBlob(key, real, Buffer.from(content, 'utf8'));
-  const r = await call('put_blob', { path: encryptPath(key, real), blobBase64: blob.toString('base64') });
-  if (!r.success) throw new Error('write failed: ' + (r.error || 'unknown'));
+  await putBlob(real, blob);
   return text(`ok: ${real} (${Buffer.byteLength(content)} bytes)`);
 });
 
@@ -157,8 +175,7 @@ server.registerTool('vault_write_file', {
   const bytes = Buffer.from(content_base64, 'base64');
   if (!bytes.length) throw new Error('empty file: ' + real);
   const blob = encryptBlob(key, real, bytes);
-  const r = await call('put_blob', { path: encryptPath(key, real), blobBase64: blob.toString('base64') });
-  if (!r.success) throw new Error('write failed: ' + (r.error || 'unknown'));
+  await putBlob(real, blob);
   return text(`ok: ${real} (${bytes.length} bytes)`);
 });
 
@@ -181,8 +198,7 @@ server.registerTool('vault_append', {
   const cur = await call('get_blob', { path: encryptPath(key, real) });
   if (cur.success) full = Buffer.concat([decryptBlob(key, real, Buffer.from(cur.blobBase64, 'base64')), full]);
   const blob = encryptBlob(key, real, full);
-  const r = await call('put_blob', { path: encryptPath(key, real), blobBase64: blob.toString('base64') });
-  if (!r.success) throw new Error('append failed: ' + (r.error || 'unknown'));
+  await putBlob(real, blob);
   return text(`ok: ${real} (now ${full.length} bytes)`);
 });
 
@@ -208,8 +224,7 @@ server.registerTool('vault_edit', {
   // and a `$`` in an edit once inserted the whole text before the match and doubled a note.
   const updated = replace_all ? content.split(old_string).join(new_string) : content.replace(old_string, () => new_string);
   const blob = encryptBlob(key, real, Buffer.from(updated, 'utf8'));
-  const r = await call('put_blob', { path: encryptPath(key, real), blobBase64: blob.toString('base64') });
-  if (!r.success) throw new Error('edit failed: ' + (r.error || 'unknown'));
+  await putBlob(real, blob);
   return text(`ok: ${real}: ${replace_all ? count : 1} replacement(s), now ${Buffer.byteLength(updated)} bytes. The rest of the note is untouched.`);
 });
 

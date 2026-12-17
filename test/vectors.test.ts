@@ -120,3 +120,15 @@ describe('deletion proof', () => {
     expect((mirrorModule as unknown as { deletionProof(k: Uint8Array, p: string, h: string): string }).deletionProof(key, encPath, hash)).toBe(expected);
   });
 });
+
+describe('version stamp', () => {
+  it('the plugin, the mirror and an independent HMAC agree', () => {
+    const key = Uint8Array.from({ length: 32 }, (_, i) => i);
+    const encPath = 'mfrggzdfmztwq2lk/nbswy3dpeb3w64tmmq';
+    const hash = 'b'.repeat(64);
+    const version = 1797465600000;
+    const expected = createHmac('sha256', key).update(`cipher-sync/version/v1\0${encPath}\0${hash}\0${version}`).digest('hex');
+    expect(plugin.versionMac(key, encPath, hash, version)).toBe(expected);
+    expect((mirrorModule as unknown as { versionMac(k: Uint8Array, p: string, h: string, v: number): string }).versionMac(key, encPath, hash, version)).toBe(expected);
+  });
+});

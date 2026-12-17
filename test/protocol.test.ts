@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { InMemoryServer } from './harness/InMemoryServer';
+import { InMemoryServer, ServerFile } from './harness/InMemoryServer';
 import { TestDevice, offlineDelete, offlineWrite } from './harness/TestDevice';
 import { FileChange } from '../src/sync/FileWatcher';
 import { SyncFilter } from '../src/sync/SyncFilter';
@@ -656,6 +656,111 @@ describe('подписанные удаления (17.12.2026: удаление 
     const b2 = await bootEncrypted('B', b);
     expect(b2.localPaths()).toEqual(paths);
     b2.stop();
+  });
+});
+
+describe('защита от отката (17.12.2026: сервер не может выдать старую версию за текущую)', () => {
+  const KEY = { passphrase: 'correct horse battery staple', saltB64: 'c2FsdHNhbHRzYWx0c2FsdA==' };
+
+  async function boot(id: string, from?: TestDevice): Promise<TestDevice> {
+    const d = from ? new TestDevice(server, id, from.fs, from.local, KEY) : new TestDevice(server, id, undefined, undefined, KEY);
+    await d.start();
+    await d.connectAndSync();
+    return d;
+  }
+
+  /** A пишет v1, затем v2; B получил обе. Возвращает серверную запись v1 — то, что подсунет сервер. */
+  async function twoVersions(): Promise<{ a: TestDevice; b: TestDevice; path: string; old: ServerFile }> {
+    const a = await boot('A');
+    const b = await boot('B');
+    await a.writeLocal('note.md', 'v1');
+    await a.scan();
+    const path = [...server.files.keys()][0];
+    const old = { ...server.files.get(path)! };
+    await a.writeLocal('note.md', 'v2');
+    await a.scan();
+    await b.flushDebounce();
+    expect(await b.readLocal('note.md')).toBe('v2');
+    return { a, b, path, old };
+  }
+
+  it('старая версия со своим настоящим штампом не принимается ни вживую, ни полным синком', async () => {
+    const { b, path, old } = await twoVersions();
+
+    server.plant(path, old);
+    await b.flushDebounce();
+    expect(await b.readLocal('note.md')).toBe('v2');
+
+    await b.sm.requestFullSync();
+    expect(await b.readLocal('note.md')).toBe('v2');
+  });
+
+  it('устройство, бывшее офлайн, тоже не берёт откат', async () => {
+    const { b, path, old } = await twoVersions();
+    b.stop();
+    server.plant(path, old);
+
+    const b2 = await boot('B', b);
+    expect(await b2.readLocal('note.md')).toBe('v2');
+  });
+
+  it('содержимое без штампа по пути, у которого штамп уже был, не принимается; команда принимает', async () => {
+    const { b, path, old } = await twoVersions();
+
+    server.plant(path, { ...old, stamp: undefined });
+    await b.flushDebounce();
+    expect(await b.readLocal('note.md')).toBe('v2');
+
+    await b.sm.requestFullSync(false, true);
+    expect(await b.readLocal('note.md')).toBe('v1');
+  });
+
+  it('удалённый файл сервер не воскрешает старой версией', async () => {
+    const { a, b, path, old } = await twoVersions();
+    await a.deleteLocal('note.md');
+    await a.scan();
+    await b.flushDebounce();
+    expect(b.localPaths()).toEqual([]);
+
+    server.plant(path, old);
+    await b.flushDebounce();
+    expect(b.localPaths()).toEqual([]);
+  });
+
+  it('штамп, перенесённый с другой версии, не принимается', async () => {
+    const { b, path, old } = await twoVersions();
+    const current = server.files.get(path)!;
+
+    server.plant(path, { ...old, stamp: { version: current.stamp!.version + 1, mac: current.stamp!.mac } });
+    await b.flushDebounce();
+    expect(await b.readLocal('note.md')).toBe('v2');
+  });
+
+  it('новая правка другого устройства принимается как обычно', async () => {
+    const { a, b } = await twoVersions();
+    await a.writeLocal('note.md', 'v3');
+    await a.scan();
+    await b.flushDebounce();
+    expect(await b.readLocal('note.md')).toBe('v3');
+  });
+
+  it('содержимое, записанное до штампов, устройство штампует при первом синке', async () => {
+    const a = await boot('A');
+    await a.writeLocal('note.md', 'old world');
+    await a.scan();
+    const path = [...server.files.keys()][0];
+    const unstamped = { ...server.files.get(path)!, stamp: undefined };
+    a.stop();
+    server.files.set(path, unstamped);
+
+    const fresh = new TestDevice(server, 'A', a.fs, undefined, KEY); // обновлённый плагин: память пуста
+    await fresh.start();
+    await fresh.connectAndSync();
+
+    expect(server.files.get(path)!.stamp).toBeDefined();
+    server.plant(path, { ...unstamped, content: new Uint8Array([1, 2, 3]), hash: 'f'.repeat(64) });
+    await fresh.flushDebounce();
+    expect(await fresh.readLocal('note.md')).toBe('old world');
   });
 });
 

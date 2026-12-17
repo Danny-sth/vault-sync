@@ -6,6 +6,8 @@ export interface FileChangedMessage {
   size: number;
   seq: number;
   deviceId: string;
+  version?: number;
+  versionMac?: string;
 }
 
 export interface FileDeletedMessage {
@@ -42,6 +44,15 @@ export interface FileInfo {
   mtime: number;
   size: number;
   seq: number;
+  /** The writer's version stamp, when the content has one; see VaultCrypto.versionMac. */
+  version?: number;
+  versionMac?: string;
+}
+
+/** A version of a path and the key holder's MAC over (path, blob hash, version). */
+export interface VersionStamp {
+  version: number;
+  mac: string;
 }
 
 export interface TombstoneInfo {

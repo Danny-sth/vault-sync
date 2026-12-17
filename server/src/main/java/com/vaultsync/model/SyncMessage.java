@@ -32,6 +32,9 @@ public class SyncMessage {
         private long size;
         private long seq;
         private String deviceId;
+        /** The writer's version stamp; see FileRecord#stampVersion. */
+        private Long version;
+        private String versionMac;
     }
 
     @Data
@@ -84,6 +87,8 @@ public class SyncMessage {
         private long mtime;
         private long size;
         private long seq;
+        private Long version;
+        private String versionMac;
     }
 
     @Data

@@ -139,6 +139,18 @@ export function deletionProof(key: Uint8Array, encPath: string, blobHashHex: str
   return Array.from(hmac(sha256, key, msg), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * MAC of a version stamp: hex HMAC-SHA256(key, "cipher-sync/version/v1" 0x00 encPath 0x00
+ * blobHash 0x00 version). The writer of every blob stamps it with a version that only grows
+ * for the path; a device refuses a blob whose stamp is missing or not newer than what it has
+ * seen, so a server cannot pass an old version of a file off as the current one.
+ */
+export function versionMac(key: Uint8Array, encPath: string, blobHashHex: string, version: number): string {
+  assertKey(key);
+  const msg = new TextEncoder().encode(`cipher-sync/version/v1\0${encPath}\0${blobHashHex}\0${version}`);
+  return Array.from(hmac(sha256, key, msg), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function assertKey(key: Uint8Array): void {
   if (key.length !== 32) {
     throw new Error(`VaultCrypto: key must be 32 bytes, got ${key.length}`);

@@ -1,6 +1,6 @@
 import { PendingOperation } from '../types';
 
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 const STORE_STATE = 'state';
 const STORE_HASHES = 'hashes';
@@ -14,6 +14,12 @@ const STORE_PENDING = 'pending';
  * "does the device remember the old hash" heuristic.
  */
 const STORE_SEQS = 'seqs';
+/**
+ * Per-path highest version stamp this device has accepted. It belongs to the vault key, not
+ * to a server: it survives deletions and a change of server, because its whole point is that
+ * no server can make this device take an older version of a file.
+ */
+const STORE_VERSIONS = 'versions';
 
 /**
  * Persistent local state using IndexedDB
@@ -54,6 +60,12 @@ export class LocalState {
           if (!db.objectStoreNames.contains(STORE_PENDING)) {
             const store = db.createObjectStore(STORE_PENDING, { keyPath: 'id' });
             store.createIndex('timestamp', 'timestamp', { unique: false });
+          }
+        }
+
+        if (oldVersion < 3) {
+          if (!db.objectStoreNames.contains(STORE_VERSIONS)) {
+            db.createObjectStore(STORE_VERSIONS);
           }
         }
 
@@ -159,6 +171,25 @@ export class LocalState {
     if (typeof seq !== 'number' || !Number.isFinite(seq) || seq <= 0) return;
     const current = await this.getFileSeq(path);
     if (seq > current) await this.set(STORE_SEQS, path, seq);
+  }
+
+  /** Highest version stamp accepted for a path (0 if none). */
+  async getFileVersion(path: string): Promise<number> {
+    return (await this.get<number>(STORE_VERSIONS, path)) ?? 0;
+  }
+
+  /** Records an accepted version stamp; never moves backwards. */
+  async setFileVersion(path: string, version: number): Promise<void> {
+    if (version > (await this.getFileVersion(path))) await this.set(STORE_VERSIONS, path, version);
+  }
+
+  /** Whether this device has run the one pass that stamps content written before stamps existed. */
+  async isLegacyStamped(): Promise<boolean> {
+    return (await this.get<boolean>(STORE_STATE, 'legacyStamped')) ?? false;
+  }
+
+  async setLegacyStamped(): Promise<void> {
+    await this.set(STORE_STATE, 'legacyStamped', true);
   }
 
   async getAllHashes(): Promise<Map<string, string>> {

@@ -1,10 +1,11 @@
-import { FileInfo, ServerMessage, SignedDeletion, SyncResponse, TombstoneInfo } from '../../src/types';
+import { FileInfo, ServerMessage, SignedDeletion, SyncResponse, TombstoneInfo, VersionStamp } from '../../src/types';
 
 export interface ServerFile {
   content: Uint8Array;
   hash: string;
   mtime: number;
   seq: number;
+  stamp?: VersionStamp;
 }
 
 export type UploadResult =
@@ -48,7 +49,7 @@ export class InMemoryServer {
   }
 
   /** Mirrors FileController.uploadFinalize. */
-  upload(path: string, content: Uint8Array, hash: string, mtime: number, baseHash: string, baseSeq: number, deviceId: string): UploadResult {
+  upload(path: string, content: Uint8Array, hash: string, mtime: number, baseHash: string, baseSeq: number, deviceId: string, stamp?: VersionStamp): UploadResult {
     const tomb = this.tombstones.get(path);
     if (tomb) {
       if (baseSeq !== 0 && baseSeq < tomb.seq) {
@@ -65,10 +66,11 @@ export class InMemoryServer {
       }
     }
     const seq = ++this.seq;
-    this.files.set(path, { content: content.slice(0), hash, mtime, seq });
+    this.files.set(path, { content: content.slice(0), hash, mtime, seq, stamp });
     if (tomb) this.tombstones.delete(path); // "tombstone cleared after store"
     this.broadcast(deviceId, {
       type: 'file_changed', path, hash, mtime, size: content.byteLength, seq, deviceId,
+      version: stamp?.version, versionMac: stamp?.mac,
     });
     return { status: 200, seq };
   }
@@ -84,9 +86,28 @@ export class InMemoryServer {
     return { seq };
   }
 
-  download(path: string): { content: Uint8Array; hash: string } | null {
+  /** Mirrors FileController.stamp: a stamp for content already stored, applied only while the hash stands. */
+  stamp(path: string, hash: string, stamp: VersionStamp): boolean {
     const f = this.files.get(path);
-    return f ? { content: f.content.slice(0), hash: f.hash } : null;
+    if (!f || f.hash !== hash || (f.stamp && stamp.version <= f.stamp.version)) return false;
+    f.stamp = stamp;
+    return true;
+  }
+
+  /** The server itself puts content at a path, past every device: what a hostile or restored server does. */
+  plant(path: string, file: Omit<ServerFile, 'seq'>): void {
+    const seq = ++this.seq;
+    this.files.set(path, { ...file, seq });
+    this.tombstones.delete(path);
+    this.broadcast('server', {
+      type: 'file_changed', path, hash: file.hash, mtime: file.mtime, size: file.content.byteLength, seq, deviceId: 'server',
+      version: file.stamp?.version, versionMac: file.stamp?.mac,
+    });
+  }
+
+  download(path: string): { content: Uint8Array; hash: string; stamp?: VersionStamp } | null {
+    const f = this.files.get(path);
+    return f ? { content: f.content.slice(0), hash: f.hash, stamp: f.stamp } : null;
   }
 
   /** Mirrors SyncService.getChangesSince: sparse delta, or full state below the floor. */
@@ -94,7 +115,7 @@ export class InMemoryServer {
     if (lastSeq <= 0 || lastSeq < this.tombstoneFloor) return this.fullState();
     const files: FileInfo[] = [];
     for (const [path, f] of this.files) {
-      if (f.seq > lastSeq) files.push({ path, hash: f.hash, mtime: f.mtime, size: f.content.byteLength, seq: f.seq });
+      if (f.seq > lastSeq) files.push({ path, hash: f.hash, mtime: f.mtime, size: f.content.byteLength, seq: f.seq, version: f.stamp?.version, versionMac: f.stamp?.mac });
     }
     const tombstones: TombstoneInfo[] = [];
     for (const [path, t] of this.tombstones) {
@@ -106,7 +127,7 @@ export class InMemoryServer {
   fullState(): SyncResponse {
     const files: FileInfo[] = [];
     for (const [path, f] of this.files) {
-      files.push({ path, hash: f.hash, mtime: f.mtime, size: f.content.byteLength, seq: f.seq });
+      files.push({ path, hash: f.hash, mtime: f.mtime, size: f.content.byteLength, seq: f.seq, version: f.stamp?.version, versionMac: f.stamp?.mac });
     }
     const tombstones: TombstoneInfo[] = [];
     for (const [path, t] of this.tombstones) {

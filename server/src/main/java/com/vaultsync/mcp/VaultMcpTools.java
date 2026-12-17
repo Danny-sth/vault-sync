@@ -116,13 +116,17 @@ public class VaultMcpTools {
     @Tool(name = "put_blob", description = "Store an end-to-end-encrypted blob (base64) at a vault path. You MUST encrypt the content with the vault key first; the server stores ciphertext only.")
     public PutBlobResult putBlob(
             @ToolParam(description = "Encrypted vault path to the file") String path,
-            @ToolParam(description = "Base64 of the encrypted VSE blob") String blobBase64) {
+            @ToolParam(description = "Base64 of the encrypted VSE blob") String blobBase64,
+            @ToolParam(required = false, description = "Version stamp of this content: a number above the path's current version (milliseconds since the epoch work). Devices refuse content without a stamp once a path has one.") Long version,
+            @ToolParam(required = false, description = "Hex HMAC-SHA256(vault key, 'cipher-sync/version/v1' NUL path NUL blobHash NUL version)") String versionMac) {
         log.info("MCP tool called: put_blob(path={})", path);
         if (path == null || path.isBlank()) return new PutBlobResult(false, null, 0, "Path is required");
         if (blobBase64 == null || blobBase64.isBlank()) return new PutBlobResult(false, path, 0, "blobBase64 is required");
         try {
-            long seq = blobService.putBlobBase64(path, blobBase64, "mcp");
+            long seq = blobService.putBlobBase64(path, blobBase64, "mcp", version == null ? 0 : version, versionMac);
             return new PutBlobResult(true, path, seq, null);
+        } catch (VaultBlobService.StaleVersionException e) {
+            return new PutBlobResult(false, path, 0, e.getMessage());
         } catch (IllegalArgumentException e) {
             return new PutBlobResult(false, path, 0, "Invalid base64");
         } catch (IOException e) {

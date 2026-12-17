@@ -96,6 +96,8 @@ public class FileController {
             @RequestHeader(value = "X-Mtime", required = false, defaultValue = "0") long mtime,
             @RequestHeader(value = "X-Base-Hash", required = false, defaultValue = "") String baseHash,
             @RequestHeader(value = "X-Base-Seq", required = false, defaultValue = "0") long baseSeq,
+            @RequestHeader(value = "X-Version", required = false, defaultValue = "0") long version,
+            @RequestHeader(value = "X-Version-Mac", required = false) String versionMac,
             @RequestHeader("X-Device-Id") String deviceId) {
 
         String path = java.net.URLDecoder.decode(encodedPath, java.nio.charset.StandardCharsets.UTF_8);
@@ -147,7 +149,8 @@ public class FileController {
             }
 
             long seq = syncService.nextSeq();
-            FileRecord record = fileStorageService.storeFromTempFile(path, tmp, hash, deviceId, seq, mtime);
+            FileRecord record = fileStorageService.stamp(
+                    fileStorageService.storeFromTempFile(path, tmp, hash, deviceId, seq, mtime), version, versionMac);
 
             if (clearTombstoneAfterStore) {
                 syncService.clearTombstone(path);
@@ -156,7 +159,8 @@ public class FileController {
 
             SyncMessage.FileChanged changeMsg = SyncMessage.FileChanged.builder()
                     .path(path).hash(record.getHash()).mtime(record.getMtime())
-                    .size(record.getSize()).seq(seq).deviceId(deviceId).build();
+                    .size(record.getSize()).seq(seq).deviceId(deviceId)
+                    .version(record.getStampVersion()).versionMac(record.getStampMac()).build();
             syncService.broadcastFileChange(changeMsg);
 
             log.info("File uploaded (binary): {} by {} ({} bytes)", path, deviceId, record.getSize());
@@ -188,6 +192,10 @@ public class FileController {
                 headers.add("X-File-Hash", info.getHash());
                 headers.add("X-File-Mtime", String.valueOf(info.getMtime()));
                 headers.add("X-File-Size", String.valueOf(info.getSize()));
+                if (info.getStampVersion() != null && info.getStampMac() != null) {
+                    headers.add("X-File-Version", String.valueOf(info.getStampVersion()));
+                    headers.add("X-File-Version-Mac", info.getStampMac());
+                }
             }
 
             long size = info != null ? info.getSize() : -1;
@@ -256,6 +264,27 @@ public class FileController {
                     .body(Map.of("error", e.getMessage()));
         }
     }
+
+    /**
+     * Attach a version stamp to content the server already holds (a device stamping what was
+     * written before stamps existed). Applied only while the path still has that hash and no
+     * newer stamp; nothing is broadcast, each device reads stamps from the file list.
+     */
+    @PostMapping("/stamp")
+    public ResponseEntity<?> stampFile(@RequestBody StampRequest request) {
+        synchronized (pathLocks.computeIfAbsent(request.path(), k -> new Object())) {
+            FileRecord record = fileStorageService.getFileInfo(request.path());
+            boolean stale = record == null || !record.getHash().equals(request.hash())
+                    || (record.getStampVersion() != null && request.version() <= record.getStampVersion());
+            if (stale) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "stale"));
+            }
+            fileStorageService.stamp(record, request.version(), request.versionMac());
+            return ResponseEntity.ok(Map.of("status", "ok"));
+        }
+    }
+
+    public record StampRequest(String path, String hash, long version, String versionMac) {}
 
     /** proof and hash are optional: a key holder's signature of the deletion (see Tombstone#proof). */
     public record JsonDeleteRequest(String path, String proof, String hash) {}

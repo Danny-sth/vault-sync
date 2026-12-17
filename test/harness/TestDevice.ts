@@ -1,11 +1,12 @@
 import { SyncManager } from '../../src/sync/SyncManager';
 import { ConflictError } from '../../src/sync/SyncApiClient';
-import { PendingOperation, ServerMessage, SignedDeletion, SyncResponse, CipherSyncSettings, DEFAULT_SETTINGS } from '../../src/types';
+import { PendingOperation, ServerMessage, SignedDeletion, SyncResponse, VersionStamp, CipherSyncSettings, DEFAULT_SETTINGS } from '../../src/types';
 import { FakeApp, FakeFsStore, makeFsStore, toArrayBuffer } from './FakeApp';
 import { InMemoryServer } from './InMemoryServer';
 
 /** LocalState drop-in over plain Maps; the backing object survives device restarts. */
 export interface LocalStateStore {
+  versions: Map<string, number>;
   state: Map<string, unknown>;
   hashes: Map<string, string>;
   seqs: Map<string, number>;
@@ -13,7 +14,7 @@ export interface LocalStateStore {
 }
 
 export function makeLocalStateStore(): LocalStateStore {
-  return { state: new Map(), hashes: new Map(), seqs: new Map(), pending: new Map() };
+  return { versions: new Map(), state: new Map(), hashes: new Map(), seqs: new Map(), pending: new Map() };
 }
 
 class FakeLocalState {
@@ -33,6 +34,12 @@ class FakeLocalState {
     if (typeof seq !== 'number' || !Number.isFinite(seq) || seq <= 0) return;
     if (seq > (this.s.seqs.get(path) ?? 0)) this.s.seqs.set(path, seq);
   }
+  async getFileVersion(path: string): Promise<number> { return this.s.versions.get(path) ?? 0; }
+  async setFileVersion(path: string, version: number): Promise<void> {
+    if (version > (this.s.versions.get(path) ?? 0)) this.s.versions.set(path, version);
+  }
+  async isLegacyStamped(): Promise<boolean> { return this.s.state.get('legacyStamped') === true; }
+  async setLegacyStamped(): Promise<void> { this.s.state.set('legacyStamped', true); }
   async getAllHashes(): Promise<Map<string, string>> { return new Map(this.s.hashes); }
   async addPendingOperation(op: PendingOperation): Promise<void> { this.s.pending.set(op.id, op); }
   async getPendingOperations(): Promise<PendingOperation[]> {
@@ -44,15 +51,18 @@ class FakeLocalState {
 
 class FakeApiClient {
   constructor(private server: InMemoryServer, private deviceId: string) {}
-  async upload(path: string, content: ArrayBuffer, hash: string, mtime: number, baseHash = '', baseSeq = 0): Promise<number> {
-    const r = this.server.upload(path, new Uint8Array(content), hash, mtime, baseHash, baseSeq, this.deviceId);
+  async upload(path: string, content: ArrayBuffer, hash: string, mtime: number, baseHash = '', baseSeq = 0, stamp?: VersionStamp): Promise<number> {
+    const r = this.server.upload(path, new Uint8Array(content), hash, mtime, baseHash, baseSeq, this.deviceId, stamp);
     if (r.status === 409) throw new ConflictError(path, r.currentHash ?? '', r.error === 'deleted');
     return r.seq;
   }
-  async download(path: string): Promise<{ content: ArrayBuffer; hash: string } | null> {
+  async download(path: string): Promise<{ content: ArrayBuffer; hash: string; stamp?: VersionStamp } | null> {
     const r = this.server.download(path);
     if (!r) return null;
-    return { content: toArrayBuffer(r.content), hash: r.hash };
+    return { content: toArrayBuffer(r.content), hash: r.hash, stamp: r.stamp };
+  }
+  async stamp(path: string, hash: string, stamp: VersionStamp): Promise<void> {
+    if (!this.server.stamp(path, hash, stamp)) throw new Error('Stamp failed: 409');
   }
   async delete(path: string, signed?: SignedDeletion): Promise<number> {
     return this.server.delete(path, this.deviceId, signed).seq;

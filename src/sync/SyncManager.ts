@@ -12,7 +12,7 @@ import { isMassDeletion, LiveDeletionWindow, MassDeletionError } from './Deletio
 import { BRAND } from '../ui/brand';
 import { BrandNotice } from '../ui/notice';
 import { tombstoneApplies as decideTombstone } from './TombstoneLogic';
-import { VaultCipher } from '../crypto/VaultCipher';
+import { VaultCipher, sha256Hex } from '../crypto/VaultCipher';
 import {
   CipherSyncSettings,
   ServerMessage,
@@ -20,7 +20,7 @@ import {
   FileDeletedMessage,
   SyncResponse,
   PendingOperation,
-  ConnectionState, TombstoneInfo } from '../types';
+  ConnectionState, TombstoneInfo, VersionStamp } from '../types';
 
 export class SyncManager {
   private app: App;
@@ -39,6 +39,10 @@ export class SyncManager {
   // with the vault key, so we skip them once instead of failing+retrying every sync. They
   // simply don't appear on this device until that writer encrypts them.
   private readonly undecryptable = new Set<string>();
+  /** Paths whose server content was refused as not newer than what this device has (a rollback). */
+  private readonly refused = new Set<string>();
+  /** True only inside a full sync the user started with "accept refused versions". */
+  private refusedAccepted = false;
 
   private pendingChanges: Map<string, number> = new Map();
   /**
@@ -197,6 +201,70 @@ export class SyncManager {
 
   disconnect(): void {
     this.stompClient.disconnect();
+  }
+
+  // ---- Version stamps: no server can hand this device an older version of a file ----
+
+  /** The stamp for content this device is about to upload: above everything it has seen for the path. */
+  private async nextStamp(path: string, hash: string): Promise<VersionStamp | undefined> {
+    if (!this.cipher) return undefined;
+    // Wall-clock milliseconds, pushed above the last known version: a device that never saw
+    // the path (a new install, the MCP bridge) still lands above the versions others remember.
+    const version = Math.max((await this.localState.getFileVersion(path)) + 1, Date.now());
+    return { version, mac: this.cipher.versionMac(this.toServerPath(path), hash, version) };
+  }
+
+  private stampIsValid(path: string, hash: string, stamp: { version?: number; versionMac?: string; mac?: string }): boolean {
+    const mac = stamp.versionMac ?? stamp.mac;
+    if (!this.cipher || !stamp.version || !mac) return false;
+    return this.cipher.versionMac(this.toServerPath(path), hash, stamp.version) === mac;
+  }
+
+  /**
+   * Whether downloaded content may replace what this device has. With a valid stamp it must
+   * be newer than the last accepted version (or be that very version again). Without one it
+   * passes only for a path this device has never seen stamped: content from before stamps.
+   */
+  private async versionIsAcceptable(path: string, blob: ArrayBuffer, stamp: VersionStamp | undefined): Promise<boolean> {
+    if (!this.cipher || this.refusedAccepted) return true;
+    const known = await this.localState.getFileVersion(path);
+    const hash = await sha256Hex(new Uint8Array(blob));
+    if (!stamp || !this.stampIsValid(path, hash, stamp)) return known === 0;
+    const sameAgain = stamp.version === known && hash === (await this.localState.getFileHash(path));
+    if (stamp.version <= known && !sameAgain) return false;
+    await this.localState.setFileVersion(path, stamp.version);
+    return true;
+  }
+
+  private refuseVersion(path: string): void {
+    console.warn(`[CipherSync] Refused server content for ${path}: its version stamp is missing or not newer than the one this device has`);
+    if (this.refused.has(path)) return;
+    this.refused.add(path);
+    new BrandNotice(
+      BRAND,
+      'warning',
+      `The server offers an older or unsigned version of ${path.split('/').pop()}. Your copy is kept. If the change is yours, made by an app without version stamps, run “Full sync and accept refused versions”.`
+    );
+  }
+
+  /**
+   * The server holds exactly what this device has. A valid stamp is remembered; content
+   * without one (written before stamps existed, or by a writer that has none) is stamped in
+   * place, so that from now on an older version of it is refused everywhere.
+   */
+  private async settleStamp(path: string, serverFile: { hash: string; version?: number; versionMac?: string }): Promise<void> {
+    if (!this.cipher) return;
+    if (this.stampIsValid(path, serverFile.hash, serverFile)) {
+      await this.localState.setFileVersion(path, serverFile.version!);
+      return;
+    }
+    try {
+      const stamp = (await this.nextStamp(path, serverFile.hash))!;
+      await this.apiClient.stamp(this.toServerPath(path), serverFile.hash, stamp);
+      await this.localState.setFileVersion(path, stamp.version);
+    } catch (e) {
+      console.warn(`[CipherSync] Could not stamp ${path}; the next full sync tries again:`, e);
+    }
   }
 
   /**
@@ -508,6 +576,11 @@ export class SyncManager {
 
         const { content, hash } = result;
 
+        if (!(await this.versionIsAcceptable(path, content, result.stamp))) {
+          this.refuseVersion(path);
+          return true; // handled: kept ours, and retrying would get the same answer
+        }
+
         // Fail closed when E2EE is enabled but the cipher is missing — never write a
         // raw ciphertext blob into the vault as if it were plaintext.
         this.assertCipherConsistent();
@@ -636,8 +709,9 @@ export class SyncManager {
   /**
    * Reconciles the whole vault with the server.
    * @param acceptDeletions - the user has confirmed a mass deletion the server asks for.
+   * @param acceptRefused - the user takes the server versions refused for their version stamps.
    */
-  async requestFullSync(acceptDeletions = false): Promise<void> {
+  async requestFullSync(acceptDeletions = false, acceptRefused = false): Promise<void> {
     if (this.destroyed) return;
     if (!this.isConnected()) {
       this.status.error('Not connected to the server.');
@@ -651,6 +725,8 @@ export class SyncManager {
 
     this.isSyncing = true;
     this.massDeletionAccepted = acceptDeletions;
+    this.refusedAccepted = acceptRefused;
+    if (acceptRefused) this.refused.clear();
     this.status.begin('Syncing…', false);
     try {
       this.lowestFailedSeq = null; // full pass retries everything; failures re-note below
@@ -665,6 +741,7 @@ export class SyncManager {
     } finally {
       this.isSyncing = false;
       this.massDeletionAccepted = false;
+      this.refusedAccepted = false;
     }
   }
 
@@ -729,13 +806,16 @@ export class SyncManager {
     this.status.begin('Syncing…', true);
     try {
       this.lowestFailedSeq = null; // this pass retries everything; failures re-note below
-      const response = await this.fetchServerState(false);
+      // Once per device: a full pass, which stamps the content written before version stamps.
+      const stampLegacy = this.cipher !== null && !(await this.localState.isLegacyStamped());
+      const response = await this.fetchServerState(stampLegacy);
       const counts = response.fullState
         ? await this.processFullSync(response)
         : await this.processIncrementalSync(response);
       // Clamped below the lowest failed seq (if any), so a failed download stays
       // inside the next delta instead of being skipped forever.
       await this.advanceLastSeq(response.currentSeq);
+      if (stampLegacy) await this.localState.setLegacyStamped();
       this.report(counts);
     } catch (e) {
       this.reportFailure(e);
@@ -783,7 +863,10 @@ export class SyncManager {
       // Already in sync (e.g. our own upload echoed back, or a redundant delta) — don't
       // re-download. This is what keeps reconnects from re-pulling unchanged content.
       const knownHash = await this.localState.getFileHash(path);
-      if (knownHash === f.hash) continue;
+      if (knownHash === f.hash) {
+        if (this.stampIsValid(path, f.hash, f)) await this.localState.setFileVersion(path, f.version!);
+        continue;
+      }
 
       // Content changed server-side — clear any stale "can't decrypt" mark first.
       this.undecryptable.delete(path);
@@ -1296,7 +1379,7 @@ export class SyncManager {
    */
   private async resolveSyncAction(
     path: string,
-    serverFile: { hash: string; mtime: number },
+    serverFile: { hash: string; mtime: number; version?: number; versionMac?: string },
     lastKnownHash: string | undefined,
   ): Promise<SyncAction> {
     const read = await this.fileOps.readBinary(path);
@@ -1313,6 +1396,7 @@ export class SyncManager {
     // (OOM on mobile). This makes the cutover a no-op for unchanged files.
     if (localHash === serverFile.hash) {
       await this.localState.setFileHash(path, localHash);
+      await this.settleStamp(path, serverFile);
       return 'noop';
     }
 
@@ -1382,7 +1466,9 @@ export class SyncManager {
       // Upload the encrypted blob (or plaintext when E2EE is off); `hash` is already
       // in the matching (blob | plaintext) hash space so server concurrency holds.
       const payload = this.encodeForUpload(path, content);
-      const seq = await this.apiClient.upload(this.toServerPath(path), payload, hash, mtime, existingHash ?? '', baseSeq);
+      const stamp = await this.nextStamp(path, hash);
+      const seq = await this.apiClient.upload(this.toServerPath(path), payload, hash, mtime, existingHash ?? '', baseSeq, stamp);
+      if (stamp) await this.localState.setFileVersion(path, stamp.version);
       await this.localState.setFileHash(path, hash);
       await this.localState.setFileSeq(path, seq);
     } catch (e) {

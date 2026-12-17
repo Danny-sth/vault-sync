@@ -48,13 +48,36 @@ public class VaultBlobService {
      * duq) must encrypt with the vault key before sending. Returns the assigned seq.
      */
     public long putBlobBase64(String path, String base64, String deviceId) throws IOException {
+        return putBlobBase64(path, base64, deviceId, 0, null);
+    }
+
+    /** Raised when a stamped write carries a version not above the stored one. */
+    public static class StaleVersionException extends RuntimeException {
+        public StaleVersionException(long current) {
+            super("stale version " + current);
+        }
+    }
+
+    /**
+     * @param version    the writer's version stamp for this content (0: none) and
+     * @param versionMac its MAC; see FileRecord#stampVersion. A stamped write must carry a
+     *                   version above the stored one, so the writer learns the current
+     *                   version from the refusal instead of writing a stamp devices reject.
+     */
+    public long putBlobBase64(String path, String base64, String deviceId, long version, String versionMac) throws IOException {
         byte[] bytes = Base64.getDecoder().decode(base64);
+        var current = fileStorageService.getFileInfo(path);
+        if (version > 0 && current != null && current.getStampVersion() != null && version <= current.getStampVersion()) {
+            throw new StaleVersionException(current.getStampVersion());
+        }
         long seq = syncService.nextSeq();
-        var record = fileStorageService.storeBytes(path, bytes, null, deviceId, seq, System.currentTimeMillis());
+        var record = fileStorageService.stamp(
+                fileStorageService.storeBytes(path, bytes, null, deviceId, seq, System.currentTimeMillis()), version, versionMac);
         syncService.clearTombstone(path);
         syncService.broadcastFileChange(SyncMessage.FileChanged.builder()
                 .path(path).hash(record.getHash()).mtime(record.getMtime())
-                .size(record.getSize()).seq(seq).deviceId(deviceId).build());
+                .size(record.getSize()).seq(seq).deviceId(deviceId)
+                .version(record.getStampVersion()).versionMac(record.getStampMac()).build());
         log.info("MCP blob stored: {} ({} bytes, seq={})", path, bytes.length, seq);
         return seq;
     }

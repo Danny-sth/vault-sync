@@ -30,6 +30,11 @@ export function deletionProof(key, encPath, blobHashHex) {
   return createHmac('sha256', key).update(`cipher-sync/delete/v1\0${encPath}\0${blobHashHex}`, 'utf8').digest('hex');
 }
 
+/** MAC of a version stamp (see VaultCrypto.ts): the writer's proof of which version of a path a blob is. */
+export function versionMac(key, encPath, blobHashHex, version) {
+  return createHmac('sha256', key).update(`cipher-sync/version/v1\0${encPath}\0${blobHashHex}\0${version}`, 'utf8').digest('hex');
+}
+
 export function encryptBlob(key, path, plain) {
   const nonce = deriveNonce(key, path, plain);
   const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_LEN });

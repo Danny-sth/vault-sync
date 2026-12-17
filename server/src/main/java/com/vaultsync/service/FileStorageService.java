@@ -66,6 +66,15 @@ public class FileStorageService {
         return fileRepository.save(record);
     }
 
+    /** Attaches the writer's version stamp to the stored record; see FileRecord#stampVersion. */
+    @Transactional
+    public FileRecord stamp(FileRecord record, long version, String mac) {
+        if (version <= 0 || mac == null || !mac.matches("[0-9a-f]{64}")) return record;
+        record.setStampVersion(version);
+        record.setStampMac(mac);
+        return fileRepository.save(record);
+    }
+
     /**
      * Make the on-disk mtime match the client-reported one recorded in the DB. Without
      * this the watcher/reconciler sees a &gt;1s mtime gap on every uploaded file, re-hashes
