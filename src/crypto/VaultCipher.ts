@@ -1,4 +1,4 @@
-import { deriveKey, encryptBlob, decryptBlob, encryptPath, decryptPath, deletionProof, versionMac, BLOB_MAGIC } from './VaultCrypto';
+import { deriveKey, encryptBlobAsync, decryptBlobAsync, encryptPath, decryptPath, deletionProof, versionMac, BLOB_MAGIC } from './VaultCrypto';
 
 /**
  * Sync-engine-facing wrapper around {@link VaultCrypto}.
@@ -22,23 +22,23 @@ export class VaultCipher {
   }
 
   /** Plaintext → opaque blob for upload. */
-  encrypt(path: string, plain: ArrayBuffer): Uint8Array {
-    return encryptBlob(this.key, path, new Uint8Array(plain));
+  encrypt(path: string, plain: ArrayBuffer): Promise<Uint8Array> {
+    return encryptBlobAsync(this.key, path, new Uint8Array(plain));
   }
 
   /** Blob from download → plaintext written to the vault. */
-  decrypt(path: string, blob: ArrayBuffer): Uint8Array {
-    return decryptBlob(this.key, path, new Uint8Array(blob));
+  decrypt(path: string, blob: ArrayBuffer): Promise<Uint8Array> {
+    return decryptBlobAsync(this.key, path, new Uint8Array(blob));
   }
 
   /** Like {@link encrypt} but returns a plain ArrayBuffer for the transport layer. */
-  encryptToArrayBuffer(path: string, plain: ArrayBuffer): ArrayBuffer {
-    return toArrayBuffer(this.encrypt(path, plain));
+  async encryptToArrayBuffer(path: string, plain: ArrayBuffer): Promise<ArrayBuffer> {
+    return toArrayBuffer(await this.encrypt(path, plain));
   }
 
   /** Like {@link decrypt} but returns a plain ArrayBuffer for vault writes. */
-  decryptToArrayBuffer(path: string, blob: ArrayBuffer): ArrayBuffer {
-    return toArrayBuffer(this.decrypt(path, blob));
+  async decryptToArrayBuffer(path: string, blob: ArrayBuffer): Promise<ArrayBuffer> {
+    return toArrayBuffer(await this.decrypt(path, blob));
   }
 
   /** Real vault path → encrypted path used on the server (opaque to the server). */
@@ -79,8 +79,7 @@ export class VaultCipher {
    * conflict detection. Matches the server's Java HashUtil.sha256 (lowercase hex).
    */
   async blobHashHex(path: string, plain: ArrayBuffer): Promise<string> {
-    const blob = this.encrypt(path, plain);
-    return sha256Hex(blob);
+    return sha256Hex(await this.encrypt(path, plain));
   }
 }
 

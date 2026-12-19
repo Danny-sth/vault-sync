@@ -11,8 +11,8 @@ describe('VaultCipher', async () => {
   it('round-trips through encrypt/decrypt for the same path', async () => {
     const cipher = await VaultCipher.fromPassphrase('pass', SALT);
     const plain = '# note\nтело 🔐';
-    const blob = cipher.encrypt('a/b.md', buf(plain));
-    const out = cipher.decrypt('a/b.md', toArrayBuffer(blob));
+    const blob = await cipher.encrypt('a/b.md', buf(plain));
+    const out = await cipher.decrypt('a/b.md', toArrayBuffer(blob));
     expect(new TextDecoder().decode(out)).toBe(plain);
   });
 
@@ -26,7 +26,7 @@ describe('VaultCipher', async () => {
 
   it('blobHashHex equals sha256 of the actual encrypted blob (matches what the server stores)', async () => {
     const cipher = await VaultCipher.fromPassphrase('pass', SALT);
-    const blob = cipher.encrypt('a.md', buf('hello'));
+    const blob = await cipher.encrypt('a.md', buf('hello'));
     expect(await cipher.blobHashHex('a.md', buf('hello'))).toBe(await sha256Hex(blob));
   });
 
@@ -40,7 +40,7 @@ describe('VaultCipher', async () => {
   it('two ciphers from the same passphrase+salt are interchangeable (cross-device)', async () => {
     const a = await VaultCipher.fromPassphrase('shared', SALT);
     const b = await VaultCipher.fromPassphrase('shared', SALT);
-    const blob = a.encrypt('x.md', buf('cross-device'));
-    expect(new TextDecoder().decode(b.decrypt('x.md', toArrayBuffer(blob)))).toBe('cross-device');
+    const blob = await a.encrypt('x.md', buf('cross-device'));
+    expect(new TextDecoder().decode(await b.decrypt('x.md', toArrayBuffer(blob)))).toBe('cross-device');
   });
 });

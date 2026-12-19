@@ -107,21 +107,88 @@ export function decryptBlob(key: Uint8Array, path: string, blob: Uint8Array): Ui
 }
 
 /**
- * Derive a deterministic 12-byte nonce from the key, path and plaintext.
- * Same (key, path, plaintext) → same nonce → same blob (convergent encryption).
- * The blob VERSION is folded in so a future format change re-derives nonces.
+ * The same as {@link encryptBlob} and {@link decryptBlob}, byte for byte, through the
+ * platform's WebCrypto. The plugin uses these: a pure-script cipher runs on the main thread
+ * at about 90 ms a megabyte, so a large attachment froze Obsidian for seconds at every
+ * comparison; WebCrypto runs natively and leaves the interface free.
  */
-function deriveNonce(key: Uint8Array, path: string, plain: Uint8Array): Uint8Array {
+export async function encryptBlobAsync(key: Uint8Array, path: string, plain: Uint8Array): Promise<Uint8Array> {
+  assertKey(key);
+  const keys = await webKeys(key);
+  const nonce = new Uint8Array(await crypto.subtle.sign('HMAC', keys.mac, nonceInput(path, plain))).subarray(0, NONCE_LEN);
+  const aad = new TextEncoder().encode(path);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad, tagLength: 128 }, keys.aes, ownBuffer(plain)));
+  const blob = new Uint8Array(HEADER_LEN + NONCE_LEN + ct.length);
+  blob.set(BLOB_MAGIC, 0);
+  blob[BLOB_MAGIC.length] = BLOB_VERSION;
+  blob.set(nonce, HEADER_LEN);
+  blob.set(ct, HEADER_LEN + NONCE_LEN);
+  return blob;
+}
+
+/** See {@link encryptBlobAsync}; throws like {@link decryptBlob}. */
+export async function decryptBlobAsync(key: Uint8Array, path: string, blob: Uint8Array): Promise<Uint8Array> {
+  assertKey(key);
+  if (blob.length < HEADER_LEN + NONCE_LEN) throw new Error('VaultCrypto: blob too short');
+  if (blob[0] !== BLOB_MAGIC[0] || blob[1] !== BLOB_MAGIC[1] || blob[2] !== BLOB_MAGIC[2]) {
+    throw new Error('VaultCrypto: bad magic');
+  }
+  const version = blob[BLOB_MAGIC.length];
+  if (version !== BLOB_VERSION) throw new Error(`VaultCrypto: unsupported blob version ${version}`);
+  const keys = await webKeys(key);
+  const nonce = blob.slice(HEADER_LEN, HEADER_LEN + NONCE_LEN);
+  const ct = blob.slice(HEADER_LEN + NONCE_LEN);
+  const aad = new TextEncoder().encode(path);
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: aad, tagLength: 128 }, keys.aes, ct));
+  } catch {
+    throw new Error('VaultCrypto: authentication failed');
+  }
+}
+
+/** The bytes as WebCrypto takes them; a view of a SharedArrayBuffer is copied. */
+function ownBuffer(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+  return bytes.buffer instanceof ArrayBuffer ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : bytes.slice();
+}
+
+/** WebCrypto keys of a vault key, imported once per key. */
+const webKeyCache = new WeakMap<Uint8Array, Promise<{ aes: CryptoKey; mac: CryptoKey }>>();
+
+function webKeys(key: Uint8Array): Promise<{ aes: CryptoKey; mac: CryptoKey }> {
+  let keys = webKeyCache.get(key);
+  if (!keys) {
+    const raw = key.slice();
+    keys = Promise.all([
+      crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']),
+      crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']),
+    ]).then(([aes, mac]) => ({ aes, mac }));
+    webKeyCache.set(key, keys);
+  }
+  return keys;
+}
+
+/**
+ * The message a content nonce is the HMAC of: VERSION(1) | pathLen(4, LE) | path | plain.
+ * Without the explicit length, ("ab","c") and ("a","bc") would hash to the same input and
+ * reuse a (key, nonce) pair across different messages — fatal for AES-GCM.
+ */
+function nonceInput(path: string, plain: Uint8Array): Uint8Array<ArrayBuffer> {
   const pathBytes = new TextEncoder().encode(path);
-  // Unambiguous framing: VERSION(1) | pathLen(4, LE) | path | plain. Without the
-  // explicit length, ("ab","c") and ("a","bc") would hash to the same input and
-  // reuse a (key, nonce) pair across different messages — fatal for AES-GCM.
   const msg = new Uint8Array(1 + 4 + pathBytes.length + plain.length);
   msg[0] = BLOB_VERSION;
   new DataView(msg.buffer).setUint32(1, pathBytes.length, true);
   msg.set(pathBytes, 5);
   msg.set(plain, 5 + pathBytes.length);
-  return hmac(sha256, key, msg).subarray(0, NONCE_LEN);
+  return msg;
+}
+
+/**
+ * Derive a deterministic 12-byte nonce from the key, path and plaintext.
+ * Same (key, path, plaintext) → same nonce → same blob (convergent encryption).
+ * The blob VERSION is folded in so a future format change re-derives nonces.
+ */
+function deriveNonce(key: Uint8Array, path: string, plain: Uint8Array): Uint8Array {
+  return hmac(sha256, key, nonceInput(path, plain)).subarray(0, NONCE_LEN);
 }
 
 /**

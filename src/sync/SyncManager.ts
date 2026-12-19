@@ -12,7 +12,7 @@ import { isMassDeletion, LiveDeletionWindow, MassDeletionError } from './Deletio
 import { BRAND } from '../ui/brand';
 import { BrandNotice } from '../ui/notice';
 import { tombstoneApplies as decideTombstone } from './TombstoneLogic';
-import { VaultCipher, sha256Hex } from '../crypto/VaultCipher';
+import { VaultCipher, sha256Hex, toArrayBuffer } from '../crypto/VaultCipher';
 import {
   CipherSyncSettings,
   ServerMessage,
@@ -169,10 +169,16 @@ export class SyncManager {
     }
   }
 
-  /** Plaintext → bytes to upload (ciphertext blob when encrypted, else as-is). */
-  private encodeForUpload(path: string, content: ArrayBuffer): ArrayBuffer {
+  /**
+   * Plaintext → the bytes to upload (the ciphertext blob when encrypted, else as is) and their
+   * server hash, from one encryption: a file is encrypted once per upload, not once to compare
+   * and again to send.
+   */
+  private async encodeForUpload(path: string, content: ArrayBuffer): Promise<{ payload: ArrayBuffer; hash: string }> {
     this.assertCipherConsistent();
-    return this.cipher ? this.cipher.encryptToArrayBuffer(path, content) : content;
+    if (!this.cipher) return { payload: content, hash: await this.computeHash(content) };
+    const blob = await this.cipher.encrypt(path, content);
+    return { payload: toArrayBuffer(blob), hash: await sha256Hex(blob) };
   }
 
   /** True from a failed connection the user was told about until the next successful one. */
@@ -613,7 +619,7 @@ export class SyncManager {
         let toWrite = content;
         if (this.cipher) {
           try {
-            toWrite = this.cipher.decryptToArrayBuffer(path, content);
+            toWrite = await this.cipher.decryptToArrayBuffer(path, content);
           } catch {
             if (VaultCipher.isEncryptedBlob(content)) {
               // A REAL VSE blob that fails its GCM tag = wrong key or corruption. This
@@ -1513,15 +1519,14 @@ export class SyncManager {
     if (!read) return;
     const { content, mtime } = read;
 
-    const hash = await this.serverHash(path, content);
+    // The encrypted blob (or the plaintext when E2EE is off) and its hash, in the space the
+    // server hashes in, so server concurrency checks hold.
+    const { payload, hash } = await this.encodeForUpload(path, content);
     const existingHash = await this.localState.getFileHash(path);
     if (existingHash === hash) return;
 
     const baseSeq = await this.localState.getFileSeq(path);
     try {
-      // Upload the encrypted blob (or plaintext when E2EE is off); `hash` is already
-      // in the matching (blob | plaintext) hash space so server concurrency holds.
-      const payload = this.encodeForUpload(path, content);
       const stamp = await this.nextStamp(path, hash);
       const seq = await this.apiClient.upload(this.toServerPath(path), payload, hash, mtime, existingHash ?? '', baseSeq, stamp);
       if (stamp) await this.localState.setFileVersion(path, stamp.version);

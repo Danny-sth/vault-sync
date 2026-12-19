@@ -98,3 +98,23 @@ describe('VaultCrypto', async () => {
     expect(() => decryptBlob(wrong, 'a.md', blob)).toThrow();
   });
 });
+
+import { encryptBlobAsync, decryptBlobAsync, encryptBlob as encSync, decryptBlob as decSync, deriveKey as dk } from './VaultCrypto';
+
+describe('WebCrypto-шифрование совпадает с прежним байт в байт (19.12.2026: подвисания на больших файлах)', () => {
+  it('один и тот же блоб, взаимная расшифровка, порча отвергается', async () => {
+    const key = await dk('pass', new Uint8Array(16).fill(7));
+    for (const size of [0, 1, 1000, 1 << 20]) {
+      const plain = new Uint8Array(size).map((_, i) => (i * 31) & 255);
+      const a = await encryptBlobAsync(key, 'Work/Файл.pdf', plain);
+      const b = encSync(key, 'Work/Файл.pdf', plain);
+      expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
+      expect(Buffer.from(await decryptBlobAsync(key, 'Work/Файл.pdf', b)).equals(Buffer.from(plain))).toBe(true);
+      expect(Buffer.from(decSync(key, 'Work/Файл.pdf', a)).equals(Buffer.from(plain))).toBe(true);
+    }
+    const blob = await encryptBlobAsync(key, 'a.md', new TextEncoder().encode('x'));
+    blob[blob.length - 1] ^= 1;
+    await expect(decryptBlobAsync(key, 'a.md', blob)).rejects.toThrow();
+    await expect(decryptBlobAsync(key, 'b.md', await encryptBlobAsync(key, 'a.md', new Uint8Array(3)))).rejects.toThrow();
+  });
+});
