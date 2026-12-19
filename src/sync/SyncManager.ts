@@ -95,7 +95,9 @@ export class SyncManager {
   async init(): Promise<void> {
     await this.localState.init();
     await this.initCipher();
-    this.fileWatcher.start(10000);
+    // Obsidian loads plugins before it has indexed the vault: a baseline taken then holds
+    // no vault files, and the first scan would report every one of them as new.
+    this.app.workspace.onLayoutReady(() => { if (!this.destroyed) this.fileWatcher.start(10000); });
   }
 
   /**
