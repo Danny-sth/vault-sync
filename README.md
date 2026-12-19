@@ -125,7 +125,9 @@ Run the **Connect** command. The status bar shows 🟢 when the device is connec
   nothing is deleted and you are told; **Full sync and apply deletions** confirms them.
 - **Plugin code is not synced.** Obsidian runs a plugin's `main.js` with your rights, so synced
   code would let one compromised device run its code on all the others. Each device installs
-  plugins from the directory; their settings still sync. **Sync plugin code** turns it back on.
+  plugins from the directory; their settings still sync. A plugin's release (`main.js`,
+  `manifest.json`, `styles.css`) stays on the device as one piece, so a device never sees a
+  plugin installed elsewhere as installed here. **Sync plugin code** turns it back on.
 - **A server cannot roll a file back.** Every version a device or the MCP bridge writes carries
   a version number signed with the vault key. A device refuses content that is older than what
   it has already seen, or that has no signature where there was one, keeps your copy and tells

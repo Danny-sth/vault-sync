@@ -11,6 +11,8 @@ export class FileWatcher {
   private app: App;
   private intervalId: number | null = null;
   private isScanning = false;
+  /** Set once a baseline is complete; see `start`. */
+  private baselineReady = false;
   private lastScanFiles: Map<string, { mtime: number; size: number }> = new Map();
   private lastScanConfigFiles: Map<string, { mtime: number; size: number }> = new Map();
   private lastScanHiddenFiles: Map<string, { mtime: number; size: number }> = new Map();
@@ -33,6 +35,9 @@ export class FileWatcher {
     }
 
     console.debug(`[FileWatcher] Starting with ${intervalMs}ms interval`);
+    // No scan runs until the baseline is complete: a scan against a half-built baseline
+    // reports every file not yet in it as created, and each of them is then read and hashed
+    // again — on a large vault, a minute of a busy app after every start.
     void this.buildBaseline();
 
     this.intervalId = window.setInterval(() => {
@@ -77,11 +82,12 @@ export class FileWatcher {
       if (stat) this.lastScanAllHiddenFiles.set(path, { mtime: stat.mtime, size: stat.size });
     }
 
+    this.baselineReady = true;
     console.debug(`[FileWatcher] Baseline: ${this.lastScanFiles.size} vault, ${this.lastScanConfigFiles.size} config, ${this.lastScanHiddenFiles.size} hidden, ${this.lastScanAllHiddenFiles.size} allHidden`);
   }
 
   private async scan(): Promise<void> {
-    if (this.isScanning) return;
+    if (this.isScanning || !this.baselineReady) return;
     this.isScanning = true;
     const changes: FileChange[] = [];
     // Baseline entries whose path vanished from a listing but is still on disk —

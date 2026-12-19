@@ -865,3 +865,21 @@ describe('код плагинов выведен из синка (17.12.2026)', 
     }
   });
 });
+
+describe('вотчер не сканирует до готовой базы (19.12.2026: десктоп после старта минуту перехэшировал весь волт)', () => {
+  it('проход до готовой базы не сообщает о файлах; после — сообщает только о новых', async () => {
+    const { FileWatcher } = await import('../src/sync/FileWatcher');
+    const { FakeApp } = await import('./harness/FakeApp');
+    const app = new FakeApp();
+    for (let i = 0; i < 50; i++) await app.vault.adapter.write(`n${i}.md`, `${i}`);
+    const w = new FileWatcher(app as any);
+    const seen: string[] = [];
+    w.onChangesDetected = (c) => seen.push(...c.map((x) => x.path));
+    await w.forceScan();
+    expect(seen).toEqual([]);
+    await (w as any).buildBaseline();
+    await app.vault.adapter.write('new.md', 'x');
+    await w.forceScan();
+    expect(seen).toEqual(['new.md']);
+  });
+});

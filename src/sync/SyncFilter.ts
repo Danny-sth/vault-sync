@@ -24,9 +24,23 @@ export class SyncFilter {
     this.syncCode = syncCode;
   }
 
-  /** True for a script inside the configuration folder: something Obsidian would execute. */
+  /**
+   * True for program code in the configuration folder: any script, and the files of a plugin's
+   * release (`main.js`, `manifest.json`, `styles.css`). The release goes as one piece: a manifest
+   * synced without its `main.js` makes Obsidian load a plugin that is not there ("Failed to load
+   * plugin"), and a newer manifest next to older code makes it skip the update of that code.
+   */
   static isCode(path: string): boolean {
-    return this.isConfigPath(path) && /\.(js|mjs|cjs)$/i.test(path);
+    if (!this.isConfigPath(path)) return false;
+    if (/\.(js|mjs|cjs)$/i.test(path)) return true;
+    return this.isPluginRelease(path);
+  }
+
+  /** True for `manifest.json` or `styles.css` at the top of a plugin's folder. */
+  private static isPluginRelease(path: string): boolean {
+    if (!this.isPluginPath(path)) return false;
+    const rest = path.slice(`${this.configDir}/plugins/`.length).split('/');
+    return rest.length === 2 && (rest[1] === 'manifest.json' || rest[1] === 'styles.css');
   }
 
   /** True for any path inside the configuration folder. */
